@@ -23,12 +23,25 @@ def single_status(response):
     return response.statuses[0]
 
 
+@pytest.fixture(params=["sync", "async"])
+def get_contents(request):
+    """``get_contents`` of the sync or the async client, awaitable either way."""
+    if request.param == "sync":
+        exa = request.getfixturevalue("exa")
+
+        async def call(**kwargs):
+            return exa.get_contents(**kwargs)
+
+        return call
+    return request.getfixturevalue("async_exa").get_contents
+
+
 @pytest.mark.timeout(30)
-def test_get_contents_livecrawl_always_crawls(exa):
+async def test_get_contents_livecrawl_always_crawls(get_contents):
     """``livecrawl='always'`` fetches the page live and reports it as crawled."""
     url = uncrawled_url()
 
-    response = exa.get_contents(urls=url, text=True, livecrawl="always")
+    response = await get_contents(urls=url, text=True, livecrawl="always")
 
     status = single_status(response)
     assert status.id == url
@@ -37,9 +50,9 @@ def test_get_contents_livecrawl_always_crawls(exa):
 
 
 @pytest.mark.timeout(30)
-def test_get_contents_livecrawl_never_reads_the_cache(exa):
+async def test_get_contents_livecrawl_never_reads_the_cache(get_contents):
     """``livecrawl='never'`` answers from the index and reports it as cached."""
-    response = exa.get_contents(urls=FIXTURE_URL, text=True, livecrawl="never")
+    response = await get_contents(urls=FIXTURE_URL, text=True, livecrawl="never")
 
     status = single_status(response)
     assert status.status == "success"
@@ -58,30 +71,3 @@ def test_search_forwards_livecrawl_which_the_api_refuses_with_max_age_hours(exa)
             num_results=1,
             contents={"livecrawl": "always", "max_age_hours": 1},
         )
-
-
-@pytest.mark.asyncio
-@pytest.mark.timeout(30)
-async def test_async_get_contents_livecrawl_always_crawls(async_exa):
-    """Async ``livecrawl='always'`` fetches the page live and reports it as crawled."""
-    url = uncrawled_url()
-
-    response = await async_exa.get_contents(urls=url, text=True, livecrawl="always")
-
-    status = single_status(response)
-    assert status.id == url
-    assert status.status == "success"
-    assert status.source == "crawled"
-
-
-@pytest.mark.asyncio
-@pytest.mark.timeout(30)
-async def test_async_get_contents_livecrawl_never_reads_the_cache(async_exa):
-    """Async ``livecrawl='never'`` answers from the index and reports it as cached."""
-    response = await async_exa.get_contents(
-        urls=FIXTURE_URL, text=True, livecrawl="never"
-    )
-
-    status = single_status(response)
-    assert status.status == "success"
-    assert status.source == "cached"

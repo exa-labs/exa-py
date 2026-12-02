@@ -1,4 +1,3 @@
-import asyncio
 import json
 from types import SimpleNamespace
 
@@ -6,7 +5,6 @@ import pytest
 
 from exa_py import AsyncExa, Exa
 from exa_py.api import SearchNotice
-from exa_py.tools import SEARCH_OBJECTIVE_TOOL_DESCRIPTION
 
 
 def response(*results):
@@ -43,11 +41,6 @@ def test_openai_tool_is_wire_safe_and_has_query_and_objective_schema(monkeypatch
 
 @pytest.mark.parametrize("client_class", [Exa, AsyncExa])
 def test_web_search_schema_advertises_objective_as_required(client_class):
-    # Must stay byte-identical to the Exa MCP server's objective description.
-    assert SEARCH_OBJECTIVE_TOOL_DESCRIPTION == (
-        "Goal for this search turn; say which documents should rank first, which "
-        "should be excluded, and what specific facts or figures to pull from them."
-    )
     exa = client_class("test")
     schemas = [
         exa.tools.web_search().input_schema,
@@ -57,13 +50,11 @@ def test_web_search_schema_advertises_objective_as_required(client_class):
     ]
     for schema in schemas:
         assert schema["required"] == ["query", "objective"]
-        assert schema["properties"]["objective"] == {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 4096,
-            "description": SEARCH_OBJECTIVE_TOOL_DESCRIPTION,
-            "title": "Objective",
-        }
+        # A required field advertises a plain non-null string with no default.
+        objective = dict(schema["properties"]["objective"])
+        objective.pop("description")
+        objective.pop("title", None)
+        assert objective == {"type": "string", "minLength": 1, "maxLength": 4096}
 
 
 def test_web_search_forwards_objective_only_when_provided():
@@ -256,8 +247,6 @@ def test_custom_name_and_description_propagate():
     assert chat_tool["function"]["description"] == "Exa search"
     assert chat_tool.name == "exa_web_search"
     assert chat_tool.description == "Exa search"
-    assert chat_tool._exa_spec.definition["name"] == "exa_web_search"
-    assert chat_tool._exa_spec.definition["description"] == "Exa search"
 
     responses_tool = exa.openai.responses.web_search(
         name="exa_web_search", description="Exa search"

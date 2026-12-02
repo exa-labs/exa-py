@@ -17,6 +17,7 @@ from typing import (
     Awaitable,
     Callable,
     Dict,
+    Final,
     Generic,
     Iterable,
     Iterator,
@@ -172,6 +173,16 @@ async def _await_api_key(awaitable: Awaitable[Any], timeout: Optional[float]) ->
 # Longest snippet of a non-JSON response body to include in an error message.
 _NON_JSON_BODY_SNIPPET_LENGTH = 500
 
+_SEARCH_AND_CONTENTS_DEPRECATION: Final = (
+    "search_and_contents() is deprecated. Use search() with content options in contents, "
+    'like search(query, contents={"text": True, "highlights": True}).'
+)
+
+_FIND_SIMILAR_AND_CONTENTS_DEPRECATION: Final = (
+    "find_similar_and_contents() is deprecated. Use search() with content options in contents, "
+    'like search(f"pages similar to {url}", contents={"text": True, "highlights": True}).'
+)
+
 
 def _decode_json_body(res: Union[requests.Response, httpx.Response]) -> Any:
     """Return the decoded JSON body of a successful API response.
@@ -236,6 +247,29 @@ def _convert_contents_summary_schema(options: Dict[str, Any]) -> None:
     summary_opts = contents.get("summary")
     if isinstance(summary_opts, dict) and "schema" in summary_opts:
         summary_opts["schema"] = _convert_schema_input(summary_opts["schema"])
+
+
+def _convert_decisions(options: Dict[str, Any]) -> None:
+    """Convert outer `decisions` keys to camelCase while keeping question names and option keys verbatim."""
+    decisions = options.get("decisions")
+    if not isinstance(decisions, dict):
+        return
+
+    if (
+        decisions.get("decision_prompt") is not None
+        and decisions.get("decisionPrompt") is not None
+    ):
+        raise ValueError(
+            "Pass either 'decision_prompt' or 'decisionPrompt' in decisions, not both."
+        )
+
+    converted: Dict[str, Any] = {}
+    for key, value in decisions.items():
+        if value is None:
+            continue
+        wire_key = "decisionPrompt" if key == "decision_prompt" else key
+        converted[wire_key] = value
+    options["decisions"] = converted
 
 
 def _merge_search_body(
@@ -320,9 +354,11 @@ def to_snake_case(data: dict) -> dict:
     return data
 
 
-def _parse_entities(entities_data: Optional[List[dict]]) -> Optional[List]:
+def _parse_entities(entities_data: Optional[List[dict]]) -> Optional[List[Entity]]:
     """
     Parse entity data from API response into Entity dataclasses.
+
+    An entity whose type has no dataclass here is kept as an UnknownEntity.
 
     Handles field mapping for reserved Python keywords:
     - 'from' -> 'from_date'
@@ -335,6 +371,7 @@ def _parse_entities(entities_data: Optional[List[dict]]) -> Optional[List]:
     from exa_py.api import (
         CompanyEntity,
         PersonEntity,
+        UnknownEntity,
         EntityCompanyProperties,
         EntityPersonProperties,
         EntityCompanyPropertiesWorkforce,
@@ -488,6 +525,13 @@ def _parse_entities(entities_data: Optional[List[dict]]) -> Optional[List]:
                 version=entity_data["version"],
                 properties=parse_person_properties(entity_data.get("properties", {})),
             ))
+        else:
+            entities.append(UnknownEntity(
+                id=entity_data["id"],
+                type=entity_data["type"],
+                version=entity_data["version"],
+                properties=entity_data.get("properties", {}),
+            ))
     return entities if entities else None
 
 
@@ -596,6 +640,88 @@ Send only the precision your use case needs.
 """
 
 
+class DecisionNoulCriteria(TypedDict):
+    """What makes the statement true and what makes it false.
+
+    Attributes:
+        true (str): When the statement is true.
+        false (str): When the statement is false.
+    """
+
+    true: str
+    false: str
+
+
+class DecisionNoulQuestion(TypedDict):
+    """A statement that is true or false. Answered with the probability that it is true.
+
+    Attributes:
+        instructions (str): The question to answer, in plain language.
+        criteria (DecisionNoulCriteria, optional): What makes the statement true
+            and what makes it false.
+    """
+
+    type: Literal["noul"]
+    instructions: str
+    criteria: NotRequired[DecisionNoulCriteria]
+
+
+class DecisionChoiceQuestion(TypedDict):
+    """A pick among named options. Answered with one option and a probability for each.
+
+    Attributes:
+        instructions (str): The question to answer, in plain language.
+        criteria (Dict[str, str]): 2 to 255 options. Each key is an option the
+            answer can return, and each value describes when it applies.
+    """
+
+    type: Literal["choice"]
+    instructions: str
+    criteria: Dict[str, str]
+
+
+class DecisionScoreQuestion(TypedDict):
+    """A rating against ordered levels. Answered with the probability-weighted mean of the level indices.
+
+    Attributes:
+        instructions (str): The question to answer, in plain language.
+        criteria (List[str]): 2 to 10 levels, lowest first. Levels are indexed from 0.
+    """
+
+    type: Literal["score"]
+    instructions: str
+    criteria: List[str]
+
+
+DecisionQuestion = Union[DecisionNoulQuestion, DecisionChoiceQuestion, DecisionScoreQuestion]
+"""One question of a search's ``decisions``, tagged by ``type``."""
+
+
+class Decisions(TypedDict):
+    """Typed questions answered from the search results and returned in ``decisions``, beside the usual ``results``.
+
+    Works with every search type, including ``lite``. Question names and
+    option keys are sent and returned exactly as given. A request with
+    ``decisions`` is rejected with a 400 error under HIPAA compliance. When
+    the query, ``decision_prompt`` and ``questions`` together are too long
+    to judge beside the results, the request is rejected with a 400 error
+    naming what to shorten.
+
+    Attributes:
+        questions (Dict[str, DecisionQuestion]): 1 to 100 named questions. Each
+            answer is returned under the question's name. Names are 1 to 64
+            letters, digits, underscores or hyphens. A question's name,
+            instructions and criteria together are at most 5,000 characters,
+            and all questions' together at most 15,000.
+        decision_prompt (str, optional): Guidance applied to every question, such
+            as which sources to trust or how strictly to judge. At most 5,000
+            characters.
+    """
+
+    questions: Dict[str, DecisionQuestion]
+    decision_prompt: NotRequired[str]
+
+
 def _is_coordinate(value: object, bound: float) -> bool:
     """Whether `value` is a number of decimal degrees from -`bound` to `bound`."""
     return (
@@ -684,6 +810,7 @@ SEARCH_OPTIONS_TYPES = {
     ],  # Alternative query formulations for deep search variants (max 5). Only used when type is deep-lite/deep/deep-reasoning.
     "system_prompt": [str],  # Instructions for search planning and final synthesis on every search type except lite.
     "output_schema": [dict],  # Search output schema: {"type":"text"} or {"type":"object", ...}
+    "decisions": [dict],  # {"questions": {name: question}, "decision_prompt"?: str}. Questions sent as given.
     "objective": [str],  # The broader goal the search serves, beyond the query itself (max 4096 chars).
     "user_identifier": [str],  # Opaque, non-personal identifier of the end user the request is made for.
     "stream": [bool],  # If true, stream back OpenAI-style chat completion chunks.
@@ -999,8 +1126,7 @@ class CostDollars:
     contents: CostDollarsContents = None
 
 
-# Entity types for company/people search results
-# Only returned when using category="company" or category="people" searches
+# Entity types for search results
 
 
 @dataclass
@@ -1201,7 +1327,32 @@ class PersonEntity:
     properties: EntityPersonProperties
 
 
-Entity = Union[CompanyEntity, PersonEntity]
+@dataclass
+class UnknownEntity:
+    """Structured entity data for an entity type this SDK version has no dataclass for, such as publication.
+
+    Attributes:
+        id (str): Stable entity identifier.
+        type (str): Entity type, such as "publication".
+        version (int): Entity schema version.
+        properties (Dict[str, Any]): The entity's properties as the API returns them, with camelCase keys.
+    """
+
+    id: str
+    type: str
+    version: int
+    properties: Dict[str, Any]
+
+
+Entity = Union[CompanyEntity, PersonEntity, UnknownEntity]
+
+
+def _entity_label(entity: Entity) -> str:
+    """The name shown for an entity when printing a result."""
+    if isinstance(entity, UnknownEntity):
+        name = entity.properties.get("name")
+        return name if isinstance(name, str) else entity.id
+    return entity.properties.name or "Unknown"
 
 
 @dataclass
@@ -1221,7 +1372,7 @@ class _Result:
         favicon (str, optional): A URL to the favicon (if available).
         subpages (List[_Result], optional): Subpages of main page
         extras (Dict, optional): Additional metadata; e.g. links, images.
-        entities (List[Entity], optional): Structured entity data for company or person searches.
+        entities (List[Entity], optional): Structured entity data about the page. Company and person entities parse into CompanyEntity and PersonEntity, and every other type into UnknownEntity, whose properties are a dict. Check `isinstance(entity, UnknownEntity)` or `entity.type` before reading `entity.properties`.
         crawl_date (str, optional): The date the page was last crawled (if available).
         snapshot_at (str, optional): Crawl instant of the stored version served for a snapshotAsOf request.
     """
@@ -1287,7 +1438,7 @@ class _Result:
         )
         if self.entities:
             entities_str = "\n".join(
-                f"  - [{e.type}] {e.properties.name or 'Unknown'}"
+                f"  - [{e.type}] {_entity_label(e)}"
                 for e in self.entities
             )
             result += f"Entities:\n{entities_str}\n"
@@ -1712,13 +1863,16 @@ class SearchStreamChunk(StreamChunk):
         warnings (Optional[List[ApiWarning]]): Notes about the request, such as
             a field the API ignores. When the API returns any, they arrive on one
             chunk of their own, after the streamed text.
+        decisions (Optional[SearchDecisions]): Answers to the request's
+            ``decisions``. They arrive on the stream's final chunk.
     """
 
     warnings: Optional[List[ApiWarning]] = None
+    decisions: Optional[SearchDecisions] = None
 
     def has_data(self) -> bool:
         """Check if this chunk contains any data."""
-        return super().has_data() or bool(self.warnings)
+        return super().has_data() or bool(self.warnings) or self.decisions is not None
 
 
 @dataclass
@@ -1783,6 +1937,9 @@ class StreamAnswerResponse:
 
     Iterating yields StreamChunk objects with partial text and citations.
     Iterating raises ValueError if the API reports partway through that the request failed.
+    Iteration closes the connection when it ends or the loop is left. A caller
+    that stops early but keeps a reference to the iterator calls close() to
+    release the connection at once.
 
     Attributes:
         cost_dollars (CostDollars, optional): The cost breakdown for this request.
@@ -1811,50 +1968,24 @@ class StreamAnswerResponse:
 
     @typed_timeouts
     def __iter__(self) -> Iterator[StreamChunk]:
-        for line in self._raw_response.iter_lines():
-            if not line:
-                continue
-            decoded_line = line.decode("utf-8").removeprefix("data: ")
-            try:
-                chunk = json.loads(decoded_line)
-            except json.JSONDecodeError:
-                continue
-
-            self._record_cost(chunk)
-            error = _stream_error(chunk)
-            if error is not None:
-                # Only [DONE] follows the error event: release the connection now.
-                self.close()
-                raise error
-            content = None
-            citations = None
-
-            if "choices" in chunk and chunk["choices"]:
-                if "delta" in chunk["choices"][0]:
-                    content = chunk["choices"][0]["delta"].get("content")
-
-            if (
-                "citations" in chunk
-                and chunk["citations"]
-                and chunk["citations"] != "null"
-            ):
-                citations = []
-                for s in chunk["citations"]:
-                    snake_s = to_snake_case(s)
-                    citations.append(
-                        AnswerResult(
-                            id=snake_s.get("id"),
-                            url=snake_s.get("url"),
-                            title=snake_s.get("title"),
-                            published_date=snake_s.get("published_date"),
-                            author=snake_s.get("author"),
-                            text=snake_s.get("text"),
-                        )
-                    )
-
-            stream_chunk = self._build_chunk(chunk, content, citations)
-            if stream_chunk.has_data():
-                yield stream_chunk
+        # The connection is released however iteration ends: at the end of the
+        # stream, on an error, or when the caller stops early (`break`).
+        try:
+            for line in self._raw_response.iter_lines():
+                payload = _stream_line_payload(line)
+                if payload is None:
+                    continue
+                self._record_cost(payload)
+                error = _stream_error(payload)
+                if error is not None:
+                    raise error
+                stream_chunk = self._build_chunk(
+                    payload, _stream_content(payload), _stream_citations(payload)
+                )
+                if stream_chunk.has_data():
+                    yield stream_chunk
+        finally:
+            self.close()
 
     def _build_chunk(
         self,
@@ -1907,45 +2038,16 @@ class AsyncStreamAnswerResponse:
         async def generator():
             try:
                 async for line in self._raw_response.aiter_lines():
-                    if not line:
+                    payload = _stream_line_payload(line)
+                    if payload is None:
                         continue
-                    decoded_line = line.removeprefix("data: ")
-                    try:
-                        chunk = json.loads(decoded_line)
-                    except json.JSONDecodeError:
-                        continue
-
-                    self._record_cost(chunk)
-                    error = _stream_error(chunk)
+                    self._record_cost(payload)
+                    error = _stream_error(payload)
                     if error is not None:
                         raise error
-                    content = None
-                    citations = None
-
-                    if "choices" in chunk and chunk["choices"]:
-                        if "delta" in chunk["choices"][0]:
-                            content = chunk["choices"][0]["delta"].get("content")
-
-                    if (
-                        "citations" in chunk
-                        and chunk["citations"]
-                        and chunk["citations"] != "null"
-                    ):
-                        citations = []
-                        for s in chunk["citations"]:
-                            snake_s = to_snake_case(s)
-                            citations.append(
-                                AnswerResult(
-                                    id=snake_s.get("id"),
-                                    url=snake_s.get("url"),
-                                    title=snake_s.get("title"),
-                                    published_date=snake_s.get("published_date"),
-                                    author=snake_s.get("author"),
-                                    text=snake_s.get("text"),
-                                )
-                            )
-
-                    stream_chunk = self._build_chunk(chunk, content, citations)
+                    stream_chunk = self._build_chunk(
+                        payload, _stream_content(payload), _stream_citations(payload)
+                    )
                     if stream_chunk.has_data():
                         yield stream_chunk
             finally:
@@ -1969,6 +2071,66 @@ class AsyncStreamAnswerResponse:
     def close(self) -> None:
         """Preserve the legacy method name with guidance for async callers."""
         raise RuntimeError("Use `await stream.aclose()` for asynchronous streams")
+
+
+def _stream_line_payload(line: Union[str, bytes]) -> Optional[Dict[str, Any]]:
+    """The JSON payload of one line of an answer or search event stream, for both clients.
+
+    Returns None for a line that carries none: a blank line, ``data: [DONE]``,
+    or anything that is not a JSON object.
+    """
+    if not line:
+        return None
+    text = line.decode("utf-8") if isinstance(line, bytes) else line
+    try:
+        payload = json.loads(text.removeprefix("data: "))
+    except json.JSONDecodeError:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _stream_content(payload: Mapping[str, Any]) -> Optional[str]:
+    """The text delta an event stream payload carries, or None."""
+    choices = payload.get("choices")
+    if choices and "delta" in choices[0]:
+        return choices[0]["delta"].get("content")
+    return None
+
+
+def _stream_citations(payload: Mapping[str, Any]) -> Optional[List[AnswerResult]]:
+    """The citations an event stream payload carries, or None."""
+    raw = payload.get("citations")
+    if not raw or raw == "null":
+        return None
+    citations = []
+    for citation in raw:
+        snake = to_snake_case(citation)
+        citations.append(
+            AnswerResult(
+                id=snake.get("id"),
+                url=snake.get("url"),
+                title=snake.get("title"),
+                published_date=snake.get("published_date"),
+                author=snake.get("author"),
+                text=snake.get("text"),
+            )
+        )
+    return citations
+
+
+def _search_stream_chunk(
+    payload: Dict[str, Any],
+    content: Optional[str],
+    citations: Optional[List[AnswerResult]],
+) -> SearchStreamChunk:
+    """The search stream chunk for one payload, with its warnings and decisions, for both clients."""
+    issue_body_warnings("/search", "POST", payload)
+    return SearchStreamChunk(
+        content=content,
+        citations=citations,
+        warnings=parse_search_warnings(payload.get("warnings")),
+        decisions=parse_search_decisions(payload.get("decisions")),
+    )
 
 
 def _citations_from_results(results: Any) -> Optional[List[AnswerResult]]:
@@ -1998,7 +2160,8 @@ def _search_json_chunks(payload: Any) -> List[SearchStreamChunk]:
     """The chunks for a search response the API sent whole as JSON instead of streaming it.
 
     The first carries the results as ``citations``, the second the request's
-    ``warnings``. A chunk with nothing in it is left out, as in a stream.
+    ``warnings``, the third the answers to its ``decisions``. A chunk with
+    nothing in it is left out, as in a stream.
     Issues no warnings: the caller reports them once for the whole response.
     """
     if not isinstance(payload, dict):
@@ -2006,6 +2169,7 @@ def _search_json_chunks(payload: Any) -> List[SearchStreamChunk]:
     chunks = [
         SearchStreamChunk(citations=_citations_from_results(payload.get("results"))),
         SearchStreamChunk(warnings=parse_search_warnings(payload.get("warnings"))),
+        SearchStreamChunk(decisions=parse_search_decisions(payload.get("decisions"))),
     ]
     return [chunk for chunk in chunks if chunk.has_data()]
 
@@ -2056,12 +2220,7 @@ class StreamSearchResponse(StreamAnswerResponse):
         citations: Optional[List[AnswerResult]],
     ) -> SearchStreamChunk:
         """Build the chunk yielded for one stream payload, with its warnings."""
-        issue_body_warnings("/search", "POST", payload)
-        return SearchStreamChunk(
-            content=content,
-            citations=citations,
-            warnings=parse_search_warnings(payload.get("warnings")),
-        )
+        return _search_stream_chunk(payload, content, citations)
 
 
 class AsyncStreamSearchResponse(AsyncStreamAnswerResponse):
@@ -2112,12 +2271,7 @@ class AsyncStreamSearchResponse(AsyncStreamAnswerResponse):
         citations: Optional[List[AnswerResult]],
     ) -> SearchStreamChunk:
         """Build the chunk yielded for one stream payload, with its warnings."""
-        issue_body_warnings("/search", "POST", payload)
-        return SearchStreamChunk(
-            content=content,
-            citations=citations,
-            warnings=parse_search_warnings(payload.get("warnings")),
-        )
+        return _search_stream_chunk(payload, content, citations)
 
 
 T = TypeVar("T")
@@ -2189,6 +2343,11 @@ class SearchResponse(Generic[T]):
         notices (List[SearchNotice], optional): Notes about how the results were
             produced, written to be shown to a model. None when the API
             returned none.
+        request_id (str, optional): The ID of the request. Include it when you
+            contact Exa support about a response.
+        decisions (SearchDecisions, optional): Answers to the request's
+            ``decisions``, keyed by question name. Returned when ``decisions``
+            is provided.
     """
 
     results: List[T]
@@ -2201,6 +2360,8 @@ class SearchResponse(Generic[T]):
     search_time: Optional[float] = None
     warnings: Optional[List[ApiWarning]] = None
     notices: Optional[List[SearchNotice]] = None
+    request_id: Optional[str] = None
+    decisions: Optional[SearchDecisions] = None
 
     def __str__(self):
         output = "\n\n".join(str(result) for result in self.results)
@@ -2208,6 +2369,8 @@ class SearchResponse(Generic[T]):
             output += f"\nContext: {self.context}"
         if self.output is not None:
             output += f"\nOutput: {self.output}"
+        if self.decisions is not None:
+            output += f"\nDecisions: {self.decisions}"
         if self.resolved_search_type:
             output += f"\nResolved Search Type: {self.resolved_search_type}"
         if self.search_time is not None:
@@ -2316,6 +2479,182 @@ def parse_deep_search_output(raw: Any) -> Optional[DeepSearchOutput]:
     return DeepSearchOutput(content=content, grounding=grounding)
 
 
+@dataclass
+class DecisionNoulAnswer:
+    """The answer to a ``noul`` question.
+
+    Attributes:
+        noul (float): Probability from 0 to 1 that the statement is true.
+    """
+
+    noul: float
+    type: Literal["noul"] = "noul"
+
+
+@dataclass
+class DecisionChoiceAnswer:
+    """The answer to a ``choice`` question.
+
+    Attributes:
+        choice (str): The most likely option.
+        probabilities (Dict[str, float]): The probability of each option, keyed by option.
+        confidence (float): The model's confidence in the answer, from 0 to 1.
+    """
+
+    choice: str
+    probabilities: Dict[str, float]
+    confidence: float
+    type: Literal["choice"] = "choice"
+
+
+@dataclass
+class DecisionScoreAnswer:
+    """The answer to a ``score`` question.
+
+    Attributes:
+        score (float): Probability-weighted mean of the level indices, from 0 to
+            the number of levels minus 1. Can be fractional.
+        legend (Dict[str, str]): Each level's description from the question's
+            ``criteria``, keyed by the level's index from 0 as a string.
+        probabilities (Dict[str, float]): The probability of each level, keyed by
+            the level's index as in ``legend``.
+        confidence (float): The model's confidence in the answer, from 0 to 1.
+    """
+
+    score: float
+    legend: Dict[str, str]
+    probabilities: Dict[str, float]
+    confidence: float
+    type: Literal["score"] = "score"
+
+
+@dataclass
+class DecisionRefusal:
+    """No answer for this question.
+
+    Handle it as its own outcome, not as false, the first option or a zero score.
+    When the response's ``warnings`` include one with code
+    ``DECISIONS_UNAVAILABLE`` and path ``/decisions``, the decision step failed
+    and retrying the request may answer the question. Without that warning, Exa
+    could not answer the question, usually because the results do not cover it.
+    Retrying the request sometimes answers it.
+    """
+
+    type: Literal["refusal"] = "refusal"
+
+
+@dataclass
+class DecisionUnknownAnswer:
+    """An answer this version of the SDK cannot read: a ``type`` it does not know, or a known type missing a field.
+
+    Attributes:
+        raw (Dict[str, Any]): The answer as the API sent it, including its ``type``.
+    """
+
+    raw: Dict[str, Any]
+    type: Literal["unknown"] = "unknown"
+
+
+DecisionAnswer = Union[
+    DecisionNoulAnswer,
+    DecisionChoiceAnswer,
+    DecisionScoreAnswer,
+    DecisionRefusal,
+    DecisionUnknownAnswer,
+]
+"""The answer to one question of a search's ``decisions``, tagged by ``type``."""
+
+
+@dataclass
+class SearchDecisions:
+    """Answers to the request's ``decisions``, made from the highlights of up to the top 20
+    results (fewer when ``num_results`` is lower).
+
+    Every number in an answer is rounded to 4 decimal places. Returned when
+    ``decisions`` is provided.
+
+    Attributes:
+        answers (Dict[str, DecisionAnswer]): One answer for every question, keyed
+            by the question's name.
+    """
+
+    answers: Dict[str, DecisionAnswer]
+
+
+def _is_number(value: Any) -> bool:
+    """Whether `value` is an int or float and not a bool."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_str_keyed(raw: Any, value_check: Callable[[Any], bool]) -> bool:
+    """Whether `raw` is a dict of string keys whose values all pass `value_check`."""
+    return isinstance(raw, dict) and all(
+        isinstance(key, str) and value_check(value) for key, value in raw.items()
+    )
+
+
+def parse_decision_answer(raw: Dict[str, Any]) -> DecisionAnswer:
+    """Parse one answer of a search's ``decisions``.
+
+    Keys of ``probabilities`` and of a score answer's ``legend`` are kept
+    exactly as the API sent them. An answer of a type this SDK does not know,
+    or a known type missing a field, is kept whole as a `DecisionUnknownAnswer`.
+    """
+    kind = raw.get("type")
+    if kind == "noul" and _is_number(raw.get("noul")):
+        return DecisionNoulAnswer(noul=raw["noul"])
+    if (
+        kind == "choice"
+        and isinstance(raw.get("choice"), str)
+        and _is_str_keyed(raw.get("probabilities"), _is_number)
+        and _is_number(raw.get("confidence"))
+    ):
+        return DecisionChoiceAnswer(
+            choice=raw["choice"],
+            probabilities=dict(raw["probabilities"]),
+            confidence=raw["confidence"],
+        )
+    if (
+        kind == "score"
+        and _is_number(raw.get("score"))
+        and _is_str_keyed(raw.get("legend"), lambda value: isinstance(value, str))
+        and _is_str_keyed(raw.get("probabilities"), _is_number)
+        and _is_number(raw.get("confidence"))
+    ):
+        return DecisionScoreAnswer(
+            score=raw["score"],
+            legend=dict(raw["legend"]),
+            probabilities=dict(raw["probabilities"]),
+            confidence=raw["confidence"],
+        )
+    if kind == "refusal":
+        return DecisionRefusal()
+    return DecisionUnknownAnswer(raw=raw)
+
+
+def parse_search_decisions(raw: Any) -> Optional[SearchDecisions]:
+    """Parse the ``decisions`` object of a /search response.
+
+    Args:
+        raw: Raw ``decisions`` field from the API payload. The API omits it
+            when the request has no ``decisions``.
+
+    Returns:
+        The answers keyed by question name exactly as the API sent them, or
+        None when the payload has no ``decisions`` object. Entries that are not
+        objects are skipped.
+    """
+    if not isinstance(raw, dict) or not isinstance(raw.get("answers"), dict):
+        return None
+    return SearchDecisions(
+        answers={
+            name: parse_decision_answer(answer)
+            for name, answer in raw["answers"].items()
+            if isinstance(name, str) and isinstance(answer, dict)
+        }
+    )
+
+
 def _parse_result(raw: Dict[str, Any]) -> Result:
     """Build a Result from one entry of a response's `results`."""
     snake_result = to_snake_case(raw)
@@ -2352,6 +2691,8 @@ def _parse_search_response(data: Dict[str, Any]) -> SearchResponse[Result]:
         search_time=data.get("searchTime"),
         warnings=parse_search_warnings(data.get("warnings")),
         notices=parse_search_notices(data.get("notices")),
+        request_id=data.get("requestId"),
+        decisions=parse_search_decisions(data.get("decisions")),
     )
 
 
@@ -2365,6 +2706,7 @@ def _parse_contents_response(data: Dict[str, Any]) -> SearchResponse[Result]:
         cost_dollars=parse_cost_dollars(data.get("costDollars")),
         statuses=[_parse_content_status(status) for status in data.get("statuses", [])],
         search_time=data.get("searchTime"),
+        request_id=data.get("requestId"),
     )
 
 
@@ -2382,6 +2724,7 @@ def _parse_find_similar_response(
         context=data.get("context") if context else None,  # DEPRECATED FIELD: legacy context response.
         cost_dollars=parse_cost_dollars(data.get("costDollars")),
         search_time=data.get("searchTime"),
+        request_id=data.get("requestId"),
     )
 
 
@@ -2401,6 +2744,108 @@ def nest_fields(original_dict: Dict, fields_to_nest: List[str], new_key: str):
     original_dict[new_key] = nested_dict
 
     return original_dict
+
+
+def _search_body(
+    arguments: Mapping[str, Any],
+    extra_body: Optional[Mapping[str, Any]],
+    *,
+    streaming: bool,
+) -> Dict[str, Any]:
+    """Build the /search body from the arguments of `search()` or `stream_search()`, for both clients."""
+    options = {
+        k: v
+        for k, v in arguments.items()
+        if k not in _NON_BODY_ARGUMENTS and v is not None
+    }
+    options.pop("stream", None)
+    options.pop("betas", None)
+
+    contents = arguments.get("contents")
+    if contents is False:
+        options.pop("contents", None)
+    elif contents is None:
+        options["contents"] = {"text": {"max_characters": DEFAULT_MAX_CHARACTERS}}
+
+    _convert_contents_summary_schema(options)
+    _convert_decisions(options)
+    validate_search_options(options, SEARCH_OPTIONS_TYPES)
+    options = to_camel_case(options, skip_keys=["output_schema", "schema", "decisions"])
+    return _merge_search_body(options, extra_body, streaming=streaming)
+
+
+def _search_and_contents_body(
+    query: str,
+    kwargs: Mapping[str, Any],
+    extra_body: Optional[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    """Build the /search body of the deprecated `search_and_contents()`, for both clients."""
+    options: Dict[str, Any] = {"query": query}
+    for k, v in kwargs.items():
+        if v is not None:
+            options[k] = v
+    if (
+        "text" not in options
+        and "summary" not in options
+        and "extras" not in options
+    ):
+        options["text"] = {"max_characters": DEFAULT_MAX_CHARACTERS}
+
+    merged_options = {}
+    merged_options.update(SEARCH_OPTIONS_TYPES)
+    merged_options.update(CONTENTS_OPTIONS_TYPES)
+    merged_options.update(CONTENTS_ENDPOINT_OPTIONS_TYPES)
+    validate_search_options(options, merged_options)
+
+    if "summary" in options and isinstance(options["summary"], dict):
+        summary_opts = options["summary"]
+        if "schema" in summary_opts:
+            summary_opts["schema"] = _convert_schema_input(summary_opts["schema"])
+
+    options = nest_fields(options, NESTED_CONTENTS_FIELDS, "contents")
+    _convert_decisions(options)
+    options = to_camel_case(options, skip_keys=["schema", "decisions"])
+    return _merge_search_body(options, extra_body)
+
+
+def _contents_body(
+    urls: Union[str, List[str], List[_Result]],
+    kwargs: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """Build the /contents body of `get_contents()`, for both clients.
+
+    `kwargs` holds the body arguments only: the caller has taken out betas,
+    timeout and the extra_* request options.
+    """
+    if isinstance(urls, str):
+        urls = [urls]
+    elif isinstance(urls, list) and len(urls) > 0 and isinstance(urls[0], _Result):
+        urls = [r.url for r in urls]
+
+    options: Dict[str, Any] = {"urls": urls}
+    for k, v in kwargs.items():
+        if k != "self" and v is not None:
+            options[k] = v
+
+    if (
+        "text" not in options
+        and "summary" not in options
+        and "extras" not in options
+    ):
+        options["text"] = {"max_characters": DEFAULT_MAX_CHARACTERS}
+
+    merged_options = {}
+    merged_options.update(CONTENTS_OPTIONS_TYPES)
+    merged_options.update(CONTENTS_ENDPOINT_OPTIONS_TYPES)
+    merged_options.update(CONTENTS_REQUEST_OPTIONS_TYPES)
+    validate_search_options(options, merged_options)
+
+    if "summary" in options and isinstance(options["summary"], dict):
+        summary_opts = options["summary"]
+        if "schema" in summary_opts:
+            summary_opts["schema"] = _convert_schema_input(summary_opts["schema"])
+
+    return to_camel_case(options, skip_keys=["schema"])
 
 
 # A timeout bounds connecting and the wait for a response to start, never a
@@ -2467,6 +2912,42 @@ async def _started_async_stream(response: httpx.Response) -> httpx.Response:
         extensions = response.request.extensions
         extensions["timeout"] = {**extensions.get("timeout", {}), "read": None}
     return response
+
+
+def _answer_body(arguments: Mapping[str, Any], *, streaming: bool) -> Dict[str, Any]:
+    """Build the /answer body from the arguments of `answer()` or `stream_answer()`, for both clients."""
+    _validate_user_location(arguments.get("user_location"))
+    options = {
+        k: v
+        for k, v in arguments.items()
+        if k not in _NON_BODY_ARGUMENTS and v is not None
+    }
+    if "output_schema" in options:
+        options["output_schema"] = _convert_schema_input(options["output_schema"])
+
+    options = to_camel_case(options, skip_keys=["output_schema"])
+    if streaming:
+        options["stream"] = True
+    return options
+
+
+def _parse_answer_response(response: Mapping[str, Any]) -> AnswerResponse:
+    """Parse a non-streamed /answer response, for both clients."""
+    citations = []
+    for result in response["citations"]:
+        snake_result = to_snake_case(result)
+        citations.append(
+            AnswerResult(
+                id=snake_result.get("id"),
+                url=snake_result.get("url"),
+                title=snake_result.get("title"),
+                published_date=snake_result.get("published_date"),
+                author=snake_result.get("author"),
+                text=snake_result.get("text"),
+            )
+        )
+    cost_dollars = parse_cost_dollars(response.get("costDollars"))
+    return AnswerResponse(response["answer"], citations, cost_dollars)
 
 
 def _answer_kwargs(create_kwargs: Dict[str, Any]) -> Dict[str, Any]:
@@ -2825,6 +3306,7 @@ class Exa:
         additional_queries: Optional[List[str]] = None,
         system_prompt: Optional[str] = None,
         output_schema: Optional[DeepOutputSchema] = None,
+        decisions: Optional[Decisions] = None,
         objective: Optional[str] = None,
         user_identifier: Optional[str] = None,
         betas: Optional[Sequence[str]] = None,
@@ -2864,8 +3346,12 @@ class Exa:
             end_crawl_date (str, optional): Deprecated and will be removed in a future release. Only links crawled before this date.
             start_published_date (str, optional): Only links published after this date.
             end_published_date (str, optional): Only links published before this date.
-            include_text (List[str], optional): Strings that must appear in the page text.
-            exclude_text (List[str], optional): Strings that must not appear in the page text.
+            include_text (List[str], optional): Deprecated text filter for including results.
+                Matching can be approximate. Put the phrase in quotes in the query and
+                check returned text for exact mentions.
+            exclude_text (List[str], optional): Deprecated text filter for excluding results.
+                Matching can be approximate. To exclude exact mentions, check returned
+                text and discard matching results.
             type (SearchType, optional): Search type - 'auto' (default), 'fast',
                 'deep-lite', 'deep', 'deep-reasoning', 'neural', 'instant', or 'lite'
                 (beta: low-cost, reduced parameter set).
@@ -2888,6 +3374,10 @@ class Exa:
                 ``{"type": "object", "properties": ..., "required": ...}`` for structured JSON.
                 For object schemas, max nesting depth is 2 and max total properties is 10.
                 Supported for every search type except 'lite'.
+            decisions (Decisions, optional): Typed questions answered from the search
+                results and returned in ``decisions``, beside the usual ``results``.
+                Works with every search type, including ``lite``.
+                See ``Decisions`` for the limits.
             objective (str, optional): The broader goal this search serves: the task the
                 caller is working on, beyond the query itself. When an agent picks the query
                 as one step of a larger task, pass the goal of that step: which documents
@@ -2936,30 +3426,7 @@ class Exa:
                 "Please use `stream_search(...)` for streaming."
             )
 
-        options = {
-            k: v
-            for k, v in locals().items()
-            if k not in _NON_BODY_ARGUMENTS and v is not None
-
-        }
-        options.pop("stream", None)
-        options.pop("betas", None)
-
-        # Handle contents parameter with default behavior
-        if contents is False:
-            # Explicitly no contents - remove from options
-            options.pop("contents", None)
-        elif contents is None and "contents" not in options:
-            # No contents specified - add default text with 10,000 max characters
-            options["contents"] = {"text": {"max_characters": DEFAULT_MAX_CHARACTERS}}
-        elif contents is not None:
-            # User provided contents - use as-is
-            options["contents"] = contents
-
-        _convert_contents_summary_schema(options)
-        validate_search_options(options, SEARCH_OPTIONS_TYPES)
-        options = to_camel_case(options, skip_keys=["output_schema", "schema"])
-        options = _merge_search_body(options, extra_body)
+        options = _search_body(locals(), extra_body, streaming=False)
         data = self.request(
             "/search",
             options,
@@ -2993,6 +3460,7 @@ class Exa:
         additional_queries: Optional[List[str]] = None,
         system_prompt: Optional[str] = None,
         output_schema: Optional[DeepOutputSchema] = None,
+        decisions: Optional[Decisions] = None,
         objective: Optional[str] = None,
         user_identifier: Optional[str] = None,
         extra_body: Optional[Mapping[str, Any]] = None,
@@ -3015,8 +3483,12 @@ class Exa:
             end_crawl_date (str, optional): Deprecated and will be removed in a future release. Only links crawled before this date.
             start_published_date (str, optional): Only links published after this date.
             end_published_date (str, optional): Only links published before this date.
-            include_text (List[str], optional): Strings that must appear in the page text.
-            exclude_text (List[str], optional): Strings that must not appear in the page text.
+            include_text (List[str], optional): Deprecated text filter for including results.
+                Matching can be approximate. Put the phrase in quotes in the query and
+                check returned text for exact mentions.
+            exclude_text (List[str], optional): Deprecated text filter for excluding results.
+                Matching can be approximate. To exclude exact mentions, check returned
+                text and discard matching results.
             type (SearchType, optional): Search type - 'auto' (default), 'fast',
                 'deep-lite', 'deep', 'deep-reasoning', 'neural', or 'instant'.
             category (Category, optional): Data category to focus on.
@@ -3027,6 +3499,8 @@ class Exa:
             additional_queries (List[str], optional): Alternative query formulations for deep search.
             system_prompt (str, optional): Instructions that guide the search process and streamed synthesis.
             output_schema (DeepOutputSchema, optional): Search output schema for structured synthesis.
+            decisions (Decisions, optional): Typed questions answered from the search
+                results. The answers arrive on the chunk whose ``decisions`` is set.
             objective (str, optional): The broader goal this search serves: the task the
                 caller is working on, beyond the query itself. Up to 4096 characters.
             user_identifier (str, optional): An opaque ID you assign to the end user
@@ -3063,24 +3537,7 @@ class Exa:
                 if chunk.content:
                     print(chunk.content, end="", flush=True)
         """
-        options = {
-            k: v
-            for k, v in locals().items()
-            if k not in _NON_BODY_ARGUMENTS and v is not None
-
-        }
-
-        if contents is False:
-            options.pop("contents", None)
-        elif contents is None and "contents" not in options:
-            options["contents"] = {"text": {"max_characters": DEFAULT_MAX_CHARACTERS}}
-        elif contents is not None:
-            options["contents"] = contents
-
-        _convert_contents_summary_schema(options)
-        validate_search_options(options, SEARCH_OPTIONS_TYPES)
-        options = to_camel_case(options, skip_keys=["output_schema", "schema"])
-        options = _merge_search_body(options, extra_body, streaming=True)
+        options = _search_body(locals(), extra_body, streaming=True)
         raw_response = self.request(
             "/search",
             options,
@@ -3091,10 +3548,7 @@ class Exa:
 
         return StreamSearchResponse(raw_response)
 
-    @deprecated(
-        "search_and_contents() is deprecated. Use search() instead; "
-        "search() returns text contents by default."
-    )
+    @deprecated(_SEARCH_AND_CONTENTS_DEPRECATION)
     def search_and_contents(
         self,
         query: str,
@@ -3115,38 +3569,12 @@ class Exa:
         Migration:
         - search_and_contents(query) → search(query)
         - search_and_contents(query, text=True) → search(query, contents={"text": True})
+        - search_and_contents(query, highlights=True) → search(query, contents={"text": True, "highlights": True})
         - search_and_contents(query, summary=True) → search(query, contents={"summary": True})
         """
 
         timeout = kwargs.pop("timeout", None)
-        options = {"query": query}
-        for k, v in kwargs.items():
-            if v is not None:
-                options[k] = v
-        # If user didn't ask for any particular content, default to text with max characters
-        if (
-            "text" not in options
-            and "summary" not in options
-            and "extras" not in options
-        ):
-            options["text"] = {"max_characters": DEFAULT_MAX_CHARACTERS}
-
-        merged_options = {}
-        merged_options.update(SEARCH_OPTIONS_TYPES)
-        merged_options.update(CONTENTS_OPTIONS_TYPES)
-        merged_options.update(CONTENTS_ENDPOINT_OPTIONS_TYPES)
-        validate_search_options(options, merged_options)
-
-        # Convert schema if present in summary options
-        if "summary" in options and isinstance(options["summary"], dict):
-            summary_opts = options["summary"]
-            if "schema" in summary_opts:
-                summary_opts["schema"] = _convert_schema_input(summary_opts["schema"])
-
-        # Nest the appropriate fields under "contents"
-        options = nest_fields(options, NESTED_CONTENTS_FIELDS, "contents")
-        options = to_camel_case(options, skip_keys=["schema"])
-        options = _merge_search_body(options, extra_body)
+        options = _search_and_contents_body(query, kwargs, extra_body)
         data = self.request(
             "/search",
             options,
@@ -3325,44 +3753,13 @@ class Exa:
                 "https://example.com/article2"
             ])
         """
-        # Normalize urls to always be a list
-        if isinstance(urls, str):
-            urls = [urls]
-        elif isinstance(urls, list) and len(urls) > 0 and isinstance(urls[0], _Result):
-            # Extract URLs from Result objects
-            urls = [r.url for r in urls]
-
         betas = kwargs.pop("betas", None)
         timeout = kwargs.pop("timeout", None)
         extra_headers = kwargs.pop("extra_headers", None)
         extra_query = kwargs.pop("extra_query", None)
         extra_body = kwargs.pop("extra_body", None)
 
-        options = {"urls": urls}
-        for k, v in kwargs.items():
-            if k != "self" and v is not None:
-                options[k] = v
-
-        if (
-            "text" not in options
-            and "summary" not in options
-            and "extras" not in options
-        ):
-            options["text"] = {"max_characters": DEFAULT_MAX_CHARACTERS}
-
-        merged_options = {}
-        merged_options.update(CONTENTS_OPTIONS_TYPES)
-        merged_options.update(CONTENTS_ENDPOINT_OPTIONS_TYPES)
-        merged_options.update(CONTENTS_REQUEST_OPTIONS_TYPES)
-        validate_search_options(options, merged_options)
-
-        # Convert schema if present in summary options
-        if "summary" in options and isinstance(options["summary"], dict):
-            summary_opts = options["summary"]
-            if "schema" in summary_opts:
-                summary_opts["schema"] = _convert_schema_input(summary_opts["schema"])
-
-        options = to_camel_case(options, ["schema"])
+        options = _contents_body(urls, kwargs)
         data = self.request(
             "/contents",
             options,
@@ -3418,8 +3815,11 @@ class Exa:
             end_crawl_date (str, optional): Deprecated and will be removed in a future release. Only links crawled before this date.
             start_published_date (str, optional): Only links published after this date.
             end_published_date (str, optional): Only links published before this date.
-            include_text (List[str], optional): Strings that must appear in the page text.
-            exclude_text (List[str], optional): Strings that must not appear in the page text.
+            include_text (List[str], optional): Deprecated text filter for including results.
+                Matching can be approximate. Check returned text for exact mentions.
+            exclude_text (List[str], optional): Deprecated text filter for excluding results.
+                Matching can be approximate. To exclude exact mentions, check returned
+                text and discard matching results.
             exclude_source_domain (bool, optional): Whether to exclude the source domain.
             category (Category, optional): Data category to focus on (e.g.
                 'company', 'news', 'publication').
@@ -3469,10 +3869,7 @@ class Exa:
         return _parse_find_similar_response(data)
 
     @overload
-    @deprecated(
-        "find_similar_and_contents() is deprecated. Use search() instead; "
-        "search() returns text contents by default."
-    )
+    @deprecated(_FIND_SIMILAR_AND_CONTENTS_DEPRECATION)
     def find_similar_and_contents(
         self,
         url: str,
@@ -3504,10 +3901,7 @@ class Exa:
     ) -> SearchResponse[ResultWithText]: ...
 
     @overload
-    @deprecated(
-        "find_similar_and_contents() is deprecated. Use search() instead; "
-        "search() returns text contents by default."
-    )
+    @deprecated(_FIND_SIMILAR_AND_CONTENTS_DEPRECATION)
     def find_similar_and_contents(
         self,
         url: str,
@@ -3540,10 +3934,7 @@ class Exa:
     ) -> SearchResponse[ResultWithText]: ...
 
     @overload
-    @deprecated(
-        "find_similar_and_contents() is deprecated. Use search() instead; "
-        "search() returns text contents by default."
-    )
+    @deprecated(_FIND_SIMILAR_AND_CONTENTS_DEPRECATION)
     def find_similar_and_contents(
         self,
         url: str,
@@ -3576,10 +3967,7 @@ class Exa:
     ) -> SearchResponse[ResultWithText]: ...
 
     @overload
-    @deprecated(
-        "find_similar_and_contents() is deprecated. Use search() instead; "
-        "search() returns text contents by default."
-    )
+    @deprecated(_FIND_SIMILAR_AND_CONTENTS_DEPRECATION)
     def find_similar_and_contents(
         self,
         url: str,
@@ -3612,10 +4000,7 @@ class Exa:
     ) -> SearchResponse[ResultWithSummary]: ...
 
     @overload
-    @deprecated(
-        "find_similar_and_contents() is deprecated. Use search() instead; "
-        "search() returns text contents by default."
-    )
+    @deprecated(_FIND_SIMILAR_AND_CONTENTS_DEPRECATION)
     def find_similar_and_contents(
         self,
         url: str,
@@ -3652,10 +4037,7 @@ class Exa:
     # do not cover (highlights, metadata, context, or False for text or
     # summary). The result type is not narrowed for them.
     @overload
-    @deprecated(
-        "find_similar_and_contents() is deprecated. Use search() instead; "
-        "search() returns text contents by default."
-    )
+    @deprecated(_FIND_SIMILAR_AND_CONTENTS_DEPRECATION)
     def find_similar_and_contents(
         self,
         url: str,
@@ -3691,10 +4073,7 @@ class Exa:
         extra_body: Optional[Mapping[str, Any]] = None,
     ) -> SearchResponse[Any]: ...
 
-    @deprecated(
-        "find_similar_and_contents() is deprecated. Use search() instead; "
-        "search() returns text contents by default."
-    )
+    @deprecated(_FIND_SIMILAR_AND_CONTENTS_DEPRECATION)
     def find_similar_and_contents(self, url: str, **kwargs):
         """
         DEPRECATED: Use search() instead. The search() method returns text contents by default.
@@ -3702,6 +4081,7 @@ class Exa:
         Migration:
         - find_similar_and_contents(url) → search(f"pages similar to {url}")
         - find_similar_and_contents(url, text=True) → search(f"pages similar to {url}", contents={"text": True})
+        - find_similar_and_contents(url, highlights=True) → search(f"pages similar to {url}", contents={"text": True, "highlights": True})
         - find_similar_and_contents(url, summary=True) → search(f"pages similar to {url}", contents={"summary": True})
         """
 
@@ -3943,18 +4323,7 @@ class Exa:
                 "Please use `stream_answer(...)` for streaming."
             )
 
-        _validate_user_location(user_location)
-        options = {
-            k: v
-            for k, v in locals().items()
-            if k not in _NON_BODY_ARGUMENTS and v is not None
-        }
-
-        # Convert output_schema if present
-        if "output_schema" in options and options["output_schema"] is not None:
-            options["output_schema"] = _convert_schema_input(options["output_schema"])
-
-        options = to_camel_case(options, ["output_schema"])
+        options = _answer_body(locals(), streaming=False)
         response = self.request(
             "/answer",
             options,
@@ -3963,22 +4332,7 @@ class Exa:
             extra_query=extra_query,
             extra_body=extra_body,
         )
-
-        citations = []
-        for result in response["citations"]:
-            snake_result = to_snake_case(result)
-            citations.append(
-                AnswerResult(
-                    id=snake_result.get("id"),
-                    url=snake_result.get("url"),
-                    title=snake_result.get("title"),
-                    published_date=snake_result.get("published_date"),
-                    author=snake_result.get("author"),
-                    text=snake_result.get("text"),
-                )
-            )
-        cost_dollars = parse_cost_dollars(response.get("costDollars"))
-        return AnswerResponse(response["answer"], citations, cost_dollars)
+        return _parse_answer_response(response)
 
     def stream_answer(
         self,
@@ -4036,19 +4390,7 @@ class Exa:
             if stream.cost_dollars:
                 print("Cost:", stream.cost_dollars.total)
         """
-        _validate_user_location(user_location)
-        options = {
-            k: v
-            for k, v in locals().items()
-            if k not in _NON_BODY_ARGUMENTS and v is not None
-        }
-
-        # Convert output_schema if present
-        if "output_schema" in options and options["output_schema"] is not None:
-            options["output_schema"] = _convert_schema_input(options["output_schema"])
-
-        options = to_camel_case(options, skip_keys=["output_schema"])
-        options["stream"] = True
+        options = _answer_body(locals(), streaming=True)
         raw_response = self.request(
             "/answer",
             options,
@@ -4410,6 +4752,7 @@ class AsyncExa(Exa):
         additional_queries: Optional[List[str]] = None,
         system_prompt: Optional[str] = None,
         output_schema: Optional[DeepOutputSchema] = None,
+        decisions: Optional[Decisions] = None,
         objective: Optional[str] = None,
         user_identifier: Optional[str] = None,
         betas: Optional[Sequence[str]] = None,
@@ -4449,8 +4792,12 @@ class AsyncExa(Exa):
             end_crawl_date (str, optional): Deprecated and will be removed in a future release. Only links crawled before this date.
             start_published_date (str, optional): Only links published after this date.
             end_published_date (str, optional): Only links published before this date.
-            include_text (List[str], optional): Strings that must appear in the page text.
-            exclude_text (List[str], optional): Strings that must not appear in the page text.
+            include_text (List[str], optional): Deprecated text filter for including results.
+                Matching can be approximate. Put the phrase in quotes in the query and
+                check returned text for exact mentions.
+            exclude_text (List[str], optional): Deprecated text filter for excluding results.
+                Matching can be approximate. To exclude exact mentions, check returned
+                text and discard matching results.
             type (SearchType, optional): Search type - 'auto' (default), 'fast',
                 'deep-lite', 'deep', 'deep-reasoning', 'neural', 'instant', or 'lite'
                 (beta: low-cost, reduced parameter set).
@@ -4473,6 +4820,10 @@ class AsyncExa(Exa):
                 ``{"type": "object", "properties": ..., "required": ...}`` for structured JSON.
                 For object schemas, max nesting depth is 2 and max total properties is 10.
                 Supported for every search type except 'lite'.
+            decisions (Decisions, optional): Typed questions answered from the search
+                results and returned in ``decisions``, beside the usual ``results``.
+                Works with every search type, including ``lite``.
+                See ``Decisions`` for the limits.
             objective (str, optional): The broader goal this search serves: the task the
                 caller is working on, beyond the query itself. When an agent picks the query
                 as one step of a larger task, pass the goal of that step: which documents
@@ -4518,30 +4869,7 @@ class AsyncExa(Exa):
                 "Please use `stream_search(...)` for streaming."
             )
 
-        options = {
-            k: v
-            for k, v in locals().items()
-            if k not in _NON_BODY_ARGUMENTS and v is not None
-
-        }
-        options.pop("stream", None)
-        options.pop("betas", None)
-
-        # Handle contents parameter with default behavior
-        if contents is False:
-            # Explicitly no contents - remove from options
-            options.pop("contents", None)
-        elif contents is None and "contents" not in options:
-            # No contents specified - add default text with 10,000 max characters
-            options["contents"] = {"text": {"max_characters": DEFAULT_MAX_CHARACTERS}}
-        elif contents is not None:
-            # User provided contents - use as-is
-            options["contents"] = contents
-
-        _convert_contents_summary_schema(options)
-        validate_search_options(options, SEARCH_OPTIONS_TYPES)
-        options = to_camel_case(options, skip_keys=["output_schema", "schema"])
-        options = _merge_search_body(options, extra_body)
+        options = _search_body(locals(), extra_body, streaming=False)
         data = await self.async_request(
             "/search",
             options,
@@ -4575,6 +4903,7 @@ class AsyncExa(Exa):
         additional_queries: Optional[List[str]] = None,
         system_prompt: Optional[str] = None,
         output_schema: Optional[DeepOutputSchema] = None,
+        decisions: Optional[Decisions] = None,
         objective: Optional[str] = None,
         user_identifier: Optional[str] = None,
         extra_body: Optional[Mapping[str, Any]] = None,
@@ -4597,8 +4926,12 @@ class AsyncExa(Exa):
             end_crawl_date (str, optional): Deprecated and will be removed in a future release. Only links crawled before this date.
             start_published_date (str, optional): Only links published after this date.
             end_published_date (str, optional): Only links published before this date.
-            include_text (List[str], optional): Strings that must appear in the page text.
-            exclude_text (List[str], optional): Strings that must not appear in the page text.
+            include_text (List[str], optional): Deprecated text filter for including results.
+                Matching can be approximate. Put the phrase in quotes in the query and
+                check returned text for exact mentions.
+            exclude_text (List[str], optional): Deprecated text filter for excluding results.
+                Matching can be approximate. To exclude exact mentions, check returned
+                text and discard matching results.
             type (SearchType, optional): Search type - 'auto' (default), 'fast',
                 'deep-lite', 'deep', 'deep-reasoning', 'neural', or 'instant'.
             category (Category, optional): Data category to focus on.
@@ -4609,6 +4942,8 @@ class AsyncExa(Exa):
             additional_queries (List[str], optional): Alternative query formulations for deep search.
             system_prompt (str, optional): Instructions that guide the search process and streamed synthesis.
             output_schema (DeepOutputSchema, optional): Search output schema for structured synthesis.
+            decisions (Decisions, optional): Typed questions answered from the search
+                results. The answers arrive on the chunk whose ``decisions`` is set.
             objective (str, optional): The broader goal this search serves: the task the
                 caller is working on, beyond the query itself. Up to 4096 characters.
             user_identifier (str, optional): An opaque ID you assign to the end user
@@ -4644,24 +4979,7 @@ class AsyncExa(Exa):
             ...     if chunk.content:
             ...         print(chunk.content, end="", flush=True)
         """
-        options = {
-            k: v
-            for k, v in locals().items()
-            if k not in _NON_BODY_ARGUMENTS and v is not None
-
-        }
-
-        if contents is False:
-            options.pop("contents", None)
-        elif contents is None and "contents" not in options:
-            options["contents"] = {"text": {"max_characters": DEFAULT_MAX_CHARACTERS}}
-        elif contents is not None:
-            options["contents"] = contents
-
-        _convert_contents_summary_schema(options)
-        validate_search_options(options, SEARCH_OPTIONS_TYPES)
-        options = to_camel_case(options, skip_keys=["output_schema", "schema"])
-        options = _merge_search_body(options, extra_body, streaming=True)
+        options = _search_body(locals(), extra_body, streaming=True)
         raw_response = await self.async_request(
             "/search",
             options,
@@ -4672,10 +4990,7 @@ class AsyncExa(Exa):
 
         return AsyncStreamSearchResponse(raw_response)
 
-    @deprecated(
-        "search_and_contents() is deprecated. Use search() instead; "
-        "search() returns text contents by default."
-    )
+    @deprecated(_SEARCH_AND_CONTENTS_DEPRECATION)
     async def search_and_contents(
         self,
         query: str,
@@ -4696,38 +5011,12 @@ class AsyncExa(Exa):
         Migration:
         - search_and_contents(query) → search(query)
         - search_and_contents(query, text=True) → search(query, contents={"text": True})
+        - search_and_contents(query, highlights=True) → search(query, contents={"text": True, "highlights": True})
         - search_and_contents(query, summary=True) → search(query, contents={"summary": True})
         """
 
         timeout = kwargs.pop("timeout", None)
-        options = {"query": query}
-        for k, v in kwargs.items():
-            if v is not None:
-                options[k] = v
-        # If user didn't ask for any particular content, default to text with max characters
-        if (
-            "text" not in options
-            and "summary" not in options
-            and "extras" not in options
-        ):
-            options["text"] = {"max_characters": DEFAULT_MAX_CHARACTERS}
-
-        merged_options = {}
-        merged_options.update(SEARCH_OPTIONS_TYPES)
-        merged_options.update(CONTENTS_OPTIONS_TYPES)
-        merged_options.update(CONTENTS_ENDPOINT_OPTIONS_TYPES)
-        validate_search_options(options, merged_options)
-
-        # Convert schema if present in summary options
-        if "summary" in options and isinstance(options["summary"], dict):
-            summary_opts = options["summary"]
-            if "schema" in summary_opts:
-                summary_opts["schema"] = _convert_schema_input(summary_opts["schema"])
-
-        # Nest the appropriate fields under "contents"
-        options = nest_fields(options, NESTED_CONTENTS_FIELDS, "contents")
-        options = to_camel_case(options, skip_keys=["schema"])
-        options = _merge_search_body(options, extra_body)
+        options = _search_and_contents_body(query, kwargs, extra_body)
         data = await self.async_request(
             "/search",
             options,
@@ -4906,44 +5195,13 @@ class AsyncExa(Exa):
             >>> search_results = await async_exa.search("AI news", contents=False)
             >>> contents = await async_exa.get_contents(search_results.results[:5])
         """
-        # Normalize urls to always be a list
-        if isinstance(urls, str):
-            urls = [urls]
-        elif isinstance(urls, list) and len(urls) > 0 and isinstance(urls[0], _Result):
-            # Extract URLs from Result objects
-            urls = [r.url for r in urls]
-
         betas = kwargs.pop("betas", None)
         timeout = kwargs.pop("timeout", None)
         extra_headers = kwargs.pop("extra_headers", None)
         extra_query = kwargs.pop("extra_query", None)
         extra_body = kwargs.pop("extra_body", None)
 
-        options = {"urls": urls}
-        for k, v in kwargs.items():
-            if k != "self" and v is not None:
-                options[k] = v
-
-        if (
-            "text" not in options
-            and "summary" not in options
-            and "extras" not in options
-        ):
-            options["text"] = {"max_characters": DEFAULT_MAX_CHARACTERS}
-
-        merged_options = {}
-        merged_options.update(CONTENTS_OPTIONS_TYPES)
-        merged_options.update(CONTENTS_ENDPOINT_OPTIONS_TYPES)
-        merged_options.update(CONTENTS_REQUEST_OPTIONS_TYPES)
-        validate_search_options(options, merged_options)
-
-        # Convert schema if present in summary options
-        if "summary" in options and isinstance(options["summary"], dict):
-            summary_opts = options["summary"]
-            if "schema" in summary_opts:
-                summary_opts["schema"] = _convert_schema_input(summary_opts["schema"])
-
-        options = to_camel_case(options, ["schema"])
+        options = _contents_body(urls, kwargs)
         data = await self.async_request(
             "/contents",
             options,
@@ -4999,8 +5257,11 @@ class AsyncExa(Exa):
             end_crawl_date (str, optional): Deprecated and will be removed in a future release. Only links crawled before this date.
             start_published_date (str, optional): Only links published after this date.
             end_published_date (str, optional): Only links published before this date.
-            include_text (List[str], optional): Strings that must appear in the page text.
-            exclude_text (List[str], optional): Strings that must not appear in the page text.
+            include_text (List[str], optional): Deprecated text filter for including results.
+                Matching can be approximate. Check returned text for exact mentions.
+            exclude_text (List[str], optional): Deprecated text filter for excluding results.
+                Matching can be approximate. To exclude exact mentions, check returned
+                text and discard matching results.
             exclude_source_domain (bool, optional): Whether to exclude the source domain.
             category (Category, optional): Data category to focus on (e.g.
                 'company', 'news', 'publication').
@@ -5056,10 +5317,7 @@ class AsyncExa(Exa):
         return _parse_find_similar_response(data)
 
     @overload
-    @deprecated(
-        "find_similar_and_contents() is deprecated. Use search() instead; "
-        "search() returns text contents by default."
-    )
+    @deprecated(_FIND_SIMILAR_AND_CONTENTS_DEPRECATION)
     async def find_similar_and_contents(
         self,
         url: str,
@@ -5091,10 +5349,7 @@ class AsyncExa(Exa):
     ) -> SearchResponse[ResultWithText]: ...
 
     @overload
-    @deprecated(
-        "find_similar_and_contents() is deprecated. Use search() instead; "
-        "search() returns text contents by default."
-    )
+    @deprecated(_FIND_SIMILAR_AND_CONTENTS_DEPRECATION)
     async def find_similar_and_contents(
         self,
         url: str,
@@ -5127,10 +5382,7 @@ class AsyncExa(Exa):
     ) -> SearchResponse[ResultWithText]: ...
 
     @overload
-    @deprecated(
-        "find_similar_and_contents() is deprecated. Use search() instead; "
-        "search() returns text contents by default."
-    )
+    @deprecated(_FIND_SIMILAR_AND_CONTENTS_DEPRECATION)
     async def find_similar_and_contents(
         self,
         url: str,
@@ -5163,10 +5415,7 @@ class AsyncExa(Exa):
     ) -> SearchResponse[ResultWithSummary]: ...
 
     @overload
-    @deprecated(
-        "find_similar_and_contents() is deprecated. Use search() instead; "
-        "search() returns text contents by default."
-    )
+    @deprecated(_FIND_SIMILAR_AND_CONTENTS_DEPRECATION)
     async def find_similar_and_contents(
         self,
         url: str,
@@ -5203,10 +5452,7 @@ class AsyncExa(Exa):
     # do not cover (highlights, metadata, context, or False for text or
     # summary). The result type is not narrowed for them.
     @overload
-    @deprecated(
-        "find_similar_and_contents() is deprecated. Use search() instead; "
-        "search() returns text contents by default."
-    )
+    @deprecated(_FIND_SIMILAR_AND_CONTENTS_DEPRECATION)
     async def find_similar_and_contents(
         self,
         url: str,
@@ -5242,10 +5488,7 @@ class AsyncExa(Exa):
         extra_body: Optional[Mapping[str, Any]] = None,
     ) -> SearchResponse[Any]: ...
 
-    @deprecated(
-        "find_similar_and_contents() is deprecated. Use search() instead; "
-        "search() returns text contents by default."
-    )
+    @deprecated(_FIND_SIMILAR_AND_CONTENTS_DEPRECATION)
     async def find_similar_and_contents(self, url: str, **kwargs):
         """
         DEPRECATED: Use search() instead. The search() method returns text contents by default.
@@ -5253,6 +5496,7 @@ class AsyncExa(Exa):
         Migration:
         - find_similar_and_contents(url) → search(f"pages similar to {url}")
         - find_similar_and_contents(url, text=True) → search(f"pages similar to {url}", contents={"text": True})
+        - find_similar_and_contents(url, highlights=True) → search(f"pages similar to {url}", contents={"text": True, "highlights": True})
         - find_similar_and_contents(url, summary=True) → search(f"pages similar to {url}", contents={"summary": True})
         """
         timeout = kwargs.pop("timeout", None)
@@ -5397,18 +5641,7 @@ class AsyncExa(Exa):
                 "Please use `stream_answer(...)` for streaming."
             )
 
-        _validate_user_location(user_location)
-        options = {
-            k: v
-            for k, v in locals().items()
-            if k not in _NON_BODY_ARGUMENTS and v is not None
-        }
-
-        # Convert output_schema if present
-        if "output_schema" in options and options["output_schema"] is not None:
-            options["output_schema"] = _convert_schema_input(options["output_schema"])
-
-        options = to_camel_case(options, skip_keys=["output_schema"])
+        options = _answer_body(locals(), streaming=False)
         response = await self.async_request(
             "/answer",
             options,
@@ -5417,22 +5650,7 @@ class AsyncExa(Exa):
             extra_query=extra_query,
             extra_body=extra_body,
         )
-
-        citations = []
-        for result in response["citations"]:
-            snake_result = to_snake_case(result)
-            citations.append(
-                AnswerResult(
-                    id=snake_result.get("id"),
-                    url=snake_result.get("url"),
-                    title=snake_result.get("title"),
-                    published_date=snake_result.get("published_date"),
-                    author=snake_result.get("author"),
-                    text=snake_result.get("text"),
-                )
-            )
-        cost_dollars = parse_cost_dollars(response.get("costDollars"))
-        return AnswerResponse(response["answer"], citations, cost_dollars)
+        return _parse_answer_response(response)
 
     async def stream_answer(
         self,
@@ -5495,19 +5713,7 @@ class AsyncExa(Exa):
             >>> if stream.cost_dollars:
             ...     print(f"\\nCost: {stream.cost_dollars.total}")
         """
-        _validate_user_location(user_location)
-        options = {
-            k: v
-            for k, v in locals().items()
-            if k not in _NON_BODY_ARGUMENTS and v is not None
-        }
-
-        # Convert output_schema if present
-        if "output_schema" in options and options["output_schema"] is not None:
-            options["output_schema"] = _convert_schema_input(options["output_schema"])
-
-        options = to_camel_case(options, skip_keys=["output_schema"])
-        options["stream"] = True
+        options = _answer_body(locals(), streaming=True)
         raw_response = await self.async_request(
             "/answer",
             options,

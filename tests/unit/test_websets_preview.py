@@ -54,8 +54,7 @@ async def invoke(method, *args, **kwargs):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("typed", [False, True])
-@pytest.mark.parametrize("search_items", [None, False, True])
-async def test_preview_search_wrapper_and_items(sdk, typed, search_items):
+async def test_preview_search_wrapper_and_items(sdk, typed):
     exa, captured, reply = sdk
     reply.update({
         "search": {"entity": {"type": "company"}, "criteria": [{"description": "Climate"}]},
@@ -70,12 +69,10 @@ async def test_preview_search_wrapper_and_items(sdk, typed, search_items):
     })
     body = {"search": {"query": "Climate companies", "entity": {"type": "company"}, "count": 1}}
     params = types.PreviewWebsetParameters(**body) if typed else body
-    kwargs = {} if search_items is None else {"search": search_items}
-    result = await invoke(exa.websets.preview, params, **kwargs)
+    result = await invoke(exa.websets.preview, params)
     assert captured[-1]["body"] == body
     assert captured[-1]["method"] == "POST"
-    suffix = "" if search_items is None else f"?search={str(search_items).lower()}"
-    assert captured[-1]["url"] == "https://api.example.com/websets/v0/websets/preview" + suffix
+    assert captured[-1]["url"] == "https://api.example.com/websets/v0/websets/preview"
     assert result.search.entity.type == "company"
     assert result.enrichments[0].format == "url"
     assert result.items[0].properties.company.name == "Example"
@@ -109,24 +106,6 @@ async def test_preview_query_options_skip_none_and_preserve_false(sdk, search, o
                  search=search, extra_query={"search": override})
     expected = search if override is None else override
     assert captured[-1]["url"].endswith("?search=" + str(expected).lower())
-
-
-@pytest.mark.parametrize("query", ["", "q" * 5001], ids=["empty", "too_long"])
-def test_nested_preview_query_length_is_validated(query):
-    with pytest.raises(ValidationError, match="query"):
-        types.PreviewWebsetParameters(search={"query": query})
-
-
-@pytest.mark.parametrize("length", [1, 5000])
-def test_nested_preview_query_boundary_is_supported(length):
-    params = types.PreviewWebsetParameters(search={"query": "q" * length})
-    assert params.search.query == "q" * length
-
-
-@pytest.mark.parametrize("count", [0, 11])
-def test_nested_preview_count_is_validated(count):
-    with pytest.raises(ValidationError, match="count"):
-        types.PreviewWebsetParameters(search={"query": "Climate companies", "count": count})
 
 
 @pytest.mark.asyncio

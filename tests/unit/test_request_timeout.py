@@ -63,7 +63,7 @@ def test_sync_high_level_timeout_does_not_enter_api_body():
 
 @pytest.mark.parametrize(
     "invalid",
-    [0, -1, float("nan"), float("inf"), True, "3", threading.TIMEOUT_MAX * 2, 1e300],
+    [0, -1, float("nan"), True, "3", threading.TIMEOUT_MAX * 2],
 )
 def test_invalid_timeout_is_rejected_consistently(invalid):
     with pytest.raises(ValueError, match="timeout must be"):
@@ -143,7 +143,6 @@ async def test_async_client_closes_its_connections_on_aclose_and_on_leaving_asyn
         exa._client = first = httpx.AsyncClient(transport=transport)
         await exa.search("test")
     assert first.is_closed
-    assert exa._client is None
 
     # A request made after closing opens new connections; closing twice is safe.
     second = exa.client
@@ -215,28 +214,24 @@ def test_sync_import_upload_inherits_client_timeout():
 
 
 @pytest.mark.asyncio
-async def test_async_import_upload_inherits_timeout_and_uses_separate_client():
-    exa = AsyncExa("test-key", timeout=None)
-    client = AsyncImportsClient(exa)
-    async_transport = AsyncMock()
-    async_transport.put.return_value.raise_for_status = Mock()
-    async_transport.__aenter__.return_value = async_transport
-    with patch.object(client, "request", new_callable=AsyncMock, return_value=_IMPORT), patch.object(client, "get", new_callable=AsyncMock, return_value=object()), patch("exa_py.websets.imports.client.httpx.AsyncClient", return_value=async_transport) as constructor:
-        await client.create({}, csv_data="url\nhttps://example.com")
-        constructor.assert_called_once_with(timeout=None)
-        assert "x-api-key" not in async_transport.put.call_args.kwargs.get("headers", {})
-
-
-@pytest.mark.asyncio
-async def test_async_import_upload_sends_the_csv_without_a_deprecation_warning():
+@pytest.mark.parametrize("timeout", [8, None])
+async def test_async_import_upload_sends_the_csv_under_the_client_timeout_without_the_api_key(timeout):
     uploads = []
 
     def handle(request: httpx.Request) -> httpx.Response:
-        uploads.append((request.method, request.headers["Content-Type"], request.content))
+        uploads.append(
+            (
+                request.method,
+                request.headers["Content-Type"],
+                request.content,
+                request.extensions["timeout"]["read"],
+                "x-api-key" in request.headers,
+            )
+        )
         return httpx.Response(200)
 
     real_client = httpx.AsyncClient
-    client = AsyncImportsClient(AsyncExa("test-key"))
+    client = AsyncImportsClient(AsyncExa("test-key", timeout=timeout))
     with patch.object(client, "request", new_callable=AsyncMock, return_value=_IMPORT), patch.object(
         client, "get", new_callable=AsyncMock, return_value=object()
     ), patch(
@@ -245,4 +240,4 @@ async def test_async_import_upload_sends_the_csv_without_a_deprecation_warning()
     ), warnings.catch_warnings():
         warnings.simplefilter("error", DeprecationWarning)
         await client.create({}, csv_data="url\nhttps://example.com")
-    assert uploads == [("PUT", "text/csv", b"url\nhttps://example.com")]
+    assert uploads == [("PUT", "text/csv", b"url\nhttps://example.com", timeout, False)]

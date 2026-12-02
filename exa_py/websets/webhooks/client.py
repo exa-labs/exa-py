@@ -130,10 +130,11 @@ class WebsetWebhooksClient(WebsetsBaseClient):
         response = self.request(f"/v0/webhooks/{id}", method="DELETE", **extra)
         return Webhook.model_validate(response)
 
-    def list_all(self, *, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[Webhook]:
+    def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[Webhook]:
         """Iterate through all Webhooks, handling pagination automatically.
         
         Args:
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page (max 200).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
             
@@ -143,24 +144,27 @@ class WebsetWebhooksClient(WebsetsBaseClient):
         yield from paginate(
             lambda cursor, extra: self.list(cursor=cursor, limit=limit, **extra),
             extra,
+            cursor,
         )
 
-    def get_all(self, *, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Webhook]:
+    def get_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Webhook]:
         """Collect all Webhooks into a list.
         
         Args:
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page (max 200).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
             
         Returns:
             List[Webhook]: All webhooks.
         """
-        return list(self.list_all(limit=limit, **extra))
+        return list(self.list_all(limit=limit, cursor=cursor, **extra))
 
     def list_all_attempts(
         self, 
         webhook_id: str, 
-        *, 
+        *,
+        cursor: Optional[str] = None,
         limit: Optional[int] = None,
         event_type: Optional[Union[EventType, str]] = None,
         successful: Optional[bool] = None,
@@ -170,6 +174,7 @@ class WebsetWebhooksClient(WebsetsBaseClient):
         
         Args:
             webhook_id (str): The ID of the webhook.
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page (max 200).
             event_type (Union[EventType, str], optional): The type of event to filter by.
             successful (bool, optional): Filter attempts by success status.
@@ -183,12 +188,14 @@ class WebsetWebhooksClient(WebsetsBaseClient):
                 webhook_id, cursor=cursor, limit=limit, event_type=event_type, successful=successful, **extra
             ),
             extra,
+            cursor,
         )
 
     def get_all_attempts(
         self, 
         webhook_id: str, 
-        *, 
+        *,
+        cursor: Optional[str] = None,
         limit: Optional[int] = None,
         event_type: Optional[Union[EventType, str]] = None,
         successful: Optional[bool] = None,
@@ -198,6 +205,7 @@ class WebsetWebhooksClient(WebsetsBaseClient):
         
         Args:
             webhook_id (str): The ID of the webhook.
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page (max 200).
             event_type (Union[EventType, str], optional): The type of event to filter by.
             successful (bool, optional): Filter attempts by success status.
@@ -211,6 +219,7 @@ class WebsetWebhooksClient(WebsetsBaseClient):
             limit=limit, 
             event_type=event_type, 
             successful=successful,
+            cursor=cursor,
             **extra,
         ))
 
@@ -299,10 +308,11 @@ class AsyncWebsetWebhooksClient(WebsetsAsyncBaseClient):
         response = await self.request(f"/v0/webhooks/{id}", method="DELETE", **extra)
         return Webhook.model_validate(response)
 
-    async def list_all(self, *, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[Webhook]:
+    async def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[Webhook]:
         """Iterate through all Webhooks, handling pagination automatically.
         
         Args:
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page (max 200).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
             
@@ -312,25 +322,28 @@ class AsyncWebsetWebhooksClient(WebsetsAsyncBaseClient):
         async for webhook in apaginate(
             lambda cursor, extra: self.list(cursor=cursor, limit=limit, **extra),
             extra,
+            cursor,
         ):
             yield webhook
 
-    async def get_all(self, *, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Webhook]:
+    async def get_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Webhook]:
         """Collect all Webhooks into a list.
         
         Args:
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page (max 200).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
             
         Returns:
             List[Webhook]: All webhooks.
         """
-        return [webhook async for webhook in self.list_all(limit=limit, **extra)]
+        return [webhook async for webhook in self.list_all(limit=limit, cursor=cursor, **extra)]
 
     async def list_all_attempts(
         self, 
         webhook_id: str, 
-        *, 
+        *,
+        cursor: Optional[str] = None,
         limit: Optional[int] = None,
         event_type: Optional[Union[EventType, str]] = None,
         successful: Optional[bool] = None,
@@ -340,6 +353,7 @@ class AsyncWebsetWebhooksClient(WebsetsAsyncBaseClient):
         
         Args:
             webhook_id (str): The ID of the webhook.
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page (max 200).
             event_type (Union[EventType, str], optional): The type of event to filter by.
             successful (bool, optional): Filter attempts by success status.
@@ -353,13 +367,15 @@ class AsyncWebsetWebhooksClient(WebsetsAsyncBaseClient):
                 webhook_id, cursor=cursor, limit=limit, event_type=event_type, successful=successful, **extra
             ),
             extra,
+            cursor,
         ):
             yield attempt
 
     async def get_all_attempts(
         self, 
         webhook_id: str, 
-        *, 
+        *,
+        cursor: Optional[str] = None,
         limit: Optional[int] = None,
         event_type: Optional[Union[EventType, str]] = None,
         successful: Optional[bool] = None,
@@ -369,6 +385,7 @@ class AsyncWebsetWebhooksClient(WebsetsAsyncBaseClient):
         
         Args:
             webhook_id (str): The ID of the webhook.
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page (max 200).
             event_type (Union[EventType, str], optional): The type of event to filter by.
             successful (bool, optional): Filter attempts by success status.
@@ -380,6 +397,6 @@ class AsyncWebsetWebhooksClient(WebsetsAsyncBaseClient):
         return [
             attempt
             async for attempt in self.list_all_attempts(
-                webhook_id, limit=limit, event_type=event_type, successful=successful, **extra
+                webhook_id, limit=limit, event_type=event_type, successful=successful, cursor=cursor, **extra
             )
         ]

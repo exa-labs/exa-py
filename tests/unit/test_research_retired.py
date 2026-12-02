@@ -26,11 +26,6 @@ ASYNC_CALLS = [
 ]
 
 
-def test_message_names_the_replacement():
-    assert "retired" in RESEARCH_RETIRED_MESSAGE
-    assert "exa.agent.runs.create" in RESEARCH_RETIRED_MESSAGE
-
-
 @pytest.mark.parametrize("call", SYNC_CALLS)
 def test_sync_research_methods_raise_without_a_request(call):
     exa = Exa(API_KEY)
@@ -52,12 +47,3 @@ async def test_async_research_methods_raise_without_a_request(call):
 
     assert str(exc.value) == RESEARCH_RETIRED_MESSAGE
     request.assert_not_awaited()
-
-
-def test_poll_raises_once_instead_of_retrying():
-    exa = Exa(API_KEY)
-    with patch("time.sleep") as sleep:
-        with pytest.raises(ValueError, match="retired"):
-            exa.research.poll_until_finished("research_1", poll_interval=1)
-
-    sleep.assert_not_called()

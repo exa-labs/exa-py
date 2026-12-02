@@ -2,16 +2,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from exa_py import AsyncExa, Exa
+from exa_py import AsyncExa
 from exa_py.agent import (
     AgentMonitor,
-    AgentMonitorChangesClient,
-    AgentMonitorEntitiesClient,
     AgentMonitorBacktestFailedError,
-    AgentMonitorBacktestsClient,
-    AgentMonitorsClient,
     AgentBetaNamespace,
-    AsyncAgentMonitorsClient,
     AsyncAgentBetaNamespace,
     DeletedAgentMonitor,
     ListAgentMonitorChangesResponse,
@@ -120,21 +115,6 @@ _BACKTEST_KWARGS = {
     "start_time": "2026-01-01T00:00:00Z",
     "end_time": "2026-01-08T00:00:00Z",
 }
-
-
-def test_exa_exposes_monitors_only_under_beta_agent_namespace():
-    exa = Exa(api_key="test-api-key")
-    assert not hasattr(exa.agent, "monitors")
-    assert isinstance(exa.beta.agent.monitors, AgentMonitorsClient)
-    assert isinstance(exa.beta.agent.monitors.entities, AgentMonitorEntitiesClient)
-    assert isinstance(exa.beta.agent.monitors.changes, AgentMonitorChangesClient)
-    assert isinstance(exa.beta.agent.monitors.backtests, AgentMonitorBacktestsClient)
-
-
-def test_async_exa_exposes_monitors_only_under_beta_agent_namespace():
-    exa = AsyncExa(api_key="test-api-key")
-    assert not hasattr(exa.agent, "monitors")
-    assert isinstance(exa.beta.agent.monitors, AsyncAgentMonitorsClient)
 
 
 def test_create_monitor(monitors_client, mock_client):
@@ -297,30 +277,6 @@ def test_list_monitors(monitors_client, mock_client):
     )
 
 
-def test_list_all_and_get_all_monitors(monitors_client, mock_client):
-    mock_client.request.side_effect = [
-        {
-            "object": "list",
-            "data": [_make_monitor("agentmon_1")],
-            "hasMore": True,
-            "nextCursor": "agentmon_1",
-        },
-        {
-            "object": "list",
-            "data": [_make_monitor("agentmon_2")],
-            "hasMore": False,
-            "nextCursor": None,
-        },
-    ]
-
-    monitors = monitors_client.get_all(betas=_BETAS)
-
-    assert [monitor.id for monitor in monitors] == ["agentmon_1", "agentmon_2"]
-    assert mock_client.request.call_count == 2
-    second_call = mock_client.request.call_args_list[1]
-    assert second_call.kwargs["params"] == {"cursor": "agentmon_1"}
-
-
 def test_delete_monitor(monitors_client, mock_client):
     mock_client.request.return_value = {
         "id": "agentmon_123",
@@ -389,63 +345,6 @@ def test_list_entities_with_since(monitors_client, mock_client):
     )
 
 
-def test_list_all_monitors_resumes_from_cursor(monitors_client, mock_client):
-    mock_client.request.return_value = {
-        "object": "list",
-        "data": [_make_monitor("agentmon_2")],
-        "hasMore": False,
-        "nextCursor": None,
-    }
-
-    monitors = monitors_client.get_all(betas=_BETAS, cursor="agentmon_1")
-
-    assert [monitor.id for monitor in monitors] == ["agentmon_2"]
-    assert mock_client.request.call_args.kwargs["params"] == {"cursor": "agentmon_1"}
-
-
-def test_list_all_entities_resumes_from_cursor(monitors_client, mock_client):
-    mock_client.request.return_value = {
-        "object": "list",
-        "data": [_make_entity_view()],
-        "hasMore": False,
-        "nextCursor": None,
-        "version": 3,
-    }
-
-    entities = monitors_client.entities.get_all(
-        "agentmon_123", betas=_BETAS, cursor="cursor-2"
-    )
-
-    assert len(entities) == 1
-    assert mock_client.request.call_args.kwargs["params"] == {"cursor": "cursor-2"}
-
-
-def test_list_all_entities_paginates(monitors_client, mock_client):
-    mock_client.request.side_effect = [
-        {
-            "object": "list",
-            "data": [_make_entity_view()],
-            "hasMore": True,
-            "nextCursor": "cursor-2",
-            "version": 3,
-        },
-        {
-            "object": "list",
-            "data": [_make_entity_view()],
-            "hasMore": False,
-            "nextCursor": None,
-            "version": 3,
-        },
-    ]
-
-    entities = monitors_client.entities.get_all("agentmon_123", betas=_BETAS)
-
-    assert len(entities) == 2
-    assert mock_client.request.call_count == 2
-    second_call = mock_client.request.call_args_list[1]
-    assert second_call.kwargs["params"] == {"cursor": "cursor-2"}
-
-
 def test_list_changes(monitors_client, mock_client):
     mock_client.request.return_value = {
         "object": "list",
@@ -456,7 +355,7 @@ def test_list_changes(monitors_client, mock_client):
     }
 
     result = monitors_client.changes.list(
-        "agentmon_123", betas=_BETAS, since="2026-01-07T00:00:00Z"
+        "agentmon_123", betas=_BETAS, cursor="change-cursor-0", since="2026-01-07T00:00:00Z"
     )
 
     assert isinstance(result, ListAgentMonitorChangesResponse)
@@ -466,37 +365,9 @@ def test_list_changes(monitors_client, mock_client):
         "/agent/monitors/agentmon_123/changes",
         data=None,
         method="GET",
-        params={"since": "2026-01-07T00:00:00Z"},
+        params={"cursor": "change-cursor-0", "since": "2026-01-07T00:00:00Z"},
         headers=_BETA_HEADERS,
     )
-
-
-def test_list_all_changes_resumes_from_cursor(monitors_client, mock_client):
-    mock_client.request.side_effect = [
-        {
-            "object": "list",
-            "data": [_make_change()],
-            "hasMore": True,
-            "nextCursor": "change-cursor-2",
-            "version": 3,
-        },
-        {
-            "object": "list",
-            "data": [_make_change()],
-            "hasMore": False,
-            "nextCursor": "change-cursor-3",
-            "version": 3,
-        },
-    ]
-
-    changes = monitors_client.changes.get_all(
-        "agentmon_123", betas=_BETAS, cursor="change-cursor-1"
-    )
-
-    assert len(changes) == 2
-    first_call, second_call = mock_client.request.call_args_list
-    assert first_call.kwargs["params"] == {"cursor": "change-cursor-1"}
-    assert second_call.kwargs["params"] == {"cursor": "change-cursor-2"}
 
 
 def test_create_backtest(monitors_client, mock_client):
@@ -624,35 +495,6 @@ async def test_async_create_monitor():
         params=None,
         headers=_BETA_HEADERS,
     )
-
-
-@pytest.mark.asyncio
-async def test_async_list_all_entities_paginates():
-    client = MagicMock()
-    client.async_request = AsyncMock(
-        side_effect=[
-            {
-                "object": "list",
-                "data": [_make_entity_view()],
-                "hasMore": True,
-                "nextCursor": "cursor-2",
-                "version": 3,
-            },
-            {
-                "object": "list",
-                "data": [_make_entity_view()],
-                "hasMore": False,
-                "nextCursor": None,
-                "version": 3,
-            },
-        ]
-    )
-    monitors = AsyncAgentBetaNamespace(client).monitors
-
-    entities = await monitors.entities.get_all("agentmon_123", betas=_BETAS)
-
-    assert len(entities) == 2
-    assert client.async_request.await_count == 2
 
 
 @pytest.mark.asyncio

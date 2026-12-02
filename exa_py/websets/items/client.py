@@ -24,7 +24,7 @@ class WebsetItemsClient(WebsetsBaseClient):
         Args:
             webset_id (str): The id or externalId of the Webset.
             cursor (str, optional): The cursor to paginate through the results.
-            limit (int, optional): The number of results to return (max 200).
+            limit (int, optional): The number of results to return (1-100, default 20).
             source_id (str, optional): Filter items by source ID.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
         
@@ -35,12 +35,13 @@ class WebsetItemsClient(WebsetsBaseClient):
         response = self.request(f"/v0/websets/{webset_id}/items", params=params, method="GET", **extra)
         return ListWebsetItemResponse.model_validate(response)
 
-    def list_all(self, webset_id: str, *, limit: Optional[int] = None, source_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[WebsetItem]:
+    def list_all(self, webset_id: str, *, cursor: Optional[str] = None, limit: Optional[int] = None, source_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[WebsetItem]:
         """Iterate through all Items in a Webset, handling pagination automatically.
         
         Args:
             webset_id (str): The id or externalId of the Webset.
-            limit (int, optional): The number of results to return per page (max 200).
+            cursor (str, optional): Cursor of the page to start from.
+            limit (int, optional): The number of results to return per page (1-100, default 20).
             source_id (str, optional): Filter items by source ID.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
             
@@ -52,21 +53,23 @@ class WebsetItemsClient(WebsetsBaseClient):
                 webset_id, cursor=cursor, limit=limit, source_id=source_id, **extra
             ),
             extra,
+            cursor,
         )
 
-    def get_all(self, webset_id: str, *, limit: Optional[int] = None, source_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> List[WebsetItem]:
+    def get_all(self, webset_id: str, *, cursor: Optional[str] = None, limit: Optional[int] = None, source_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> List[WebsetItem]:
         """Collect all Items from a Webset into a list.
         
         Args:
             webset_id (str): The id or externalId of the Webset.
-            limit (int, optional): The number of results to return per page (max 200).
+            cursor (str, optional): Cursor of the page to start from.
+            limit (int, optional): The number of results to return per page (1-100, default 20).
             source_id (str, optional): Filter items by source ID.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
             
         Returns:
             List[WebsetItem]: All items in the webset.
         """
-        return list(self.list_all(webset_id, limit=limit, source_id=source_id, **extra))
+        return list(self.list_all(webset_id, limit=limit, source_id=source_id, cursor=cursor, **extra))
 
     def get(self, webset_id: str, id: str, **extra: Unpack[ExtraRequestOptions]) -> WebsetItem:
         """Get an Item by ID.
@@ -110,7 +113,7 @@ class AsyncWebsetItemsClient(WebsetsAsyncBaseClient):
         Args:
             webset_id (str): The id or externalId of the Webset.
             cursor (str, optional): The cursor to paginate through the results.
-            limit (int, optional): The number of results to return (max 200).
+            limit (int, optional): The number of results to return (1-100, default 20).
             source_id (str, optional): Filter items by source ID.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
         
@@ -121,12 +124,13 @@ class AsyncWebsetItemsClient(WebsetsAsyncBaseClient):
         response = await self.request(f"/v0/websets/{webset_id}/items", params=params, method="GET", **extra)
         return ListWebsetItemResponse.model_validate(response)
 
-    async def list_all(self, webset_id: str, *, limit: Optional[int] = None, source_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[WebsetItem]:
+    async def list_all(self, webset_id: str, *, cursor: Optional[str] = None, limit: Optional[int] = None, source_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[WebsetItem]:
         """Iterate through all Items in a Webset, handling pagination automatically.
         
         Args:
             webset_id (str): The id or externalId of the Webset.
-            limit (int, optional): The number of results to return per page (max 200).
+            cursor (str, optional): Cursor of the page to start from.
+            limit (int, optional): The number of results to return per page (1-100, default 20).
             source_id (str, optional): Filter items by source ID.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
             
@@ -138,22 +142,24 @@ class AsyncWebsetItemsClient(WebsetsAsyncBaseClient):
                 webset_id, cursor=cursor, limit=limit, source_id=source_id, **extra
             ),
             extra,
+            cursor,
         ):
             yield item
 
-    async def get_all(self, webset_id: str, *, limit: Optional[int] = None, source_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> List[WebsetItem]:
+    async def get_all(self, webset_id: str, *, cursor: Optional[str] = None, limit: Optional[int] = None, source_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> List[WebsetItem]:
         """Collect all Items from a Webset into a list.
         
         Args:
             webset_id (str): The id or externalId of the Webset.
-            limit (int, optional): The number of results to return per page (max 200).
+            cursor (str, optional): Cursor of the page to start from.
+            limit (int, optional): The number of results to return per page (1-100, default 20).
             source_id (str, optional): Filter items by source ID.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
             
         Returns:
             List[WebsetItem]: All items in the webset.
         """
-        return [item async for item in self.list_all(webset_id, limit=limit, source_id=source_id, **extra)]
+        return [item async for item in self.list_all(webset_id, limit=limit, source_id=source_id, cursor=cursor, **extra)]
 
     async def get(self, webset_id: str, id: str, **extra: Unpack[ExtraRequestOptions]) -> WebsetItem:
         """Get an Item by ID.

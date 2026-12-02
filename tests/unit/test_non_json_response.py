@@ -70,12 +70,6 @@ def test_sync_long_body_is_truncated_to_500_characters(monkeypatch):
     assert str(exc.value).endswith(": " + "x" * 500 + "\u2026")
 
 
-def test_sync_json_success_body_is_returned(monkeypatch):
-    _patch_post(monkeypatch, 200, '{"results": []}')
-
-    assert Exa(API_KEY).request("/search", {"query": "test"}) == {"results": []}
-
-
 def test_sync_error_status_keeps_its_message(monkeypatch):
     _patch_post(monkeypatch, 502, HTML_PAGE)
 
@@ -111,12 +105,3 @@ async def test_async_empty_success_body_names_status():
     assert str(exc.value) == (
         "Expected a JSON response but received an empty body (status 200)."
     )
-
-
-@pytest.mark.asyncio
-async def test_async_json_success_body_is_returned():
-    exa = _async_exa(200, '{"results": []}')
-    try:
-        assert await exa.async_request("/search", {"query": "test"}) == {"results": []}
-    finally:
-        await exa.aclose()

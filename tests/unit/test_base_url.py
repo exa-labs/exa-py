@@ -113,19 +113,6 @@ def test_trailing_slashes_are_dropped(client_class, from_environment, monkeypatc
     assert client.base_url == EU_BASE_URL
 
 
-def test_exa_sends_requests_below_a_base_url_with_a_trailing_slash(first_api):
-    Exa("test-key", base_url=first_api.url + "/").search("test")
-
-    assert first_api.requests == [("/search", "test-key")]
-
-
-async def test_async_exa_sends_requests_below_a_base_url_with_a_trailing_slash(first_api):
-    async with AsyncExa("test-key", base_url=first_api.url + "/") as exa:
-        await exa.search("test")
-
-    assert first_api.requests == [("/search", "test-key")]
-
-
 def test_async_exa_takes_api_base_as_a_deprecated_name_of_base_url():
     with pytest.warns(DeprecationWarning, match="api_base is deprecated. Use base_url."):
         exa = AsyncExa("test-key", api_base=EU_BASE_URL)

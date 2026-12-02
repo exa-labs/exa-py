@@ -1,4 +1,7 @@
-"""The cost an /answer stream reports in its final event is kept on the stream."""
+"""An /answer stream yields its text and keeps the cost its final event reports.
+
+The final event also carries `warnings`, which an answer stream does not yield.
+"""
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -9,7 +12,8 @@ from exa_py.api import CostDollars, StreamChunk
 
 ANSWER_STREAM_LINES = [
     'data: {"choices":[{"index":0,"delta":{"content":"Paris"},"finish_reason":null}]}',
-    'data: {"costDollars":{"total":0.005},"requestId":"req-1"}',
+    'data: {"costDollars":{"total":0.005},"requestId":"req-1",'
+    '"warnings":[{"code":"IGNORED_FIELD","path":"/x","message":"x is ignored."}]}',
     "data: [DONE]",
 ]
 
