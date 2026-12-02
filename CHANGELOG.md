@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.30.0](https://github.com/exa-labs/exa-py/compare/v2.29.0...v2.30.0) (2026-12-02)
+
+
+### Features
+
+* add `decisions` search questions and typed answers ([8096582](https://github.com/exa-labs/exa-py/commit/8096582a1584c2ebda5cf22be7a094694772bd50))
+* add `request_id` to search and contents responses ([8096582](https://github.com/exa-labs/exa-py/commit/8096582a1584c2ebda5cf22be7a094694772bd50))
+
+
+### Bug Fixes
+
+* align sync and async contents request bodies ([8096582](https://github.com/exa-labs/exa-py/commit/8096582a1584c2ebda5cf22be7a094694772bd50))
+* fix cursor support for agent and monitor `list_all` and `get_all` methods ([8096582](https://github.com/exa-labs/exa-py/commit/8096582a1584c2ebda5cf22be7a094694772bd50))
+
+
+### Documentation
+
+* document `search()` replacements for deprecated contents helpers ([8096582](https://github.com/exa-labs/exa-py/commit/8096582a1584c2ebda5cf22be7a094694772bd50))
+* document `UnknownEntity` handling for unsupported entity types ([8096582](https://github.com/exa-labs/exa-py/commit/8096582a1584c2ebda5cf22be7a094694772bd50))
+* document deprecated approximate `include_text` and `exclude_text` filters ([8096582](https://github.com/exa-labs/exa-py/commit/8096582a1584c2ebda5cf22be7a094694772bd50))
+* document pagination limits and defaults for agents and Websets ([8096582](https://github.com/exa-labs/exa-py/commit/8096582a1584c2ebda5cf22be7a094694772bd50))
+* document stream connection release on completed and interrupted iteration ([8096582](https://github.com/exa-labs/exa-py/commit/8096582a1584c2ebda5cf22be7a094694772bd50))
+
 ## [2.29.0](https://github.com/exa-labs/exa-py/compare/v2.28.0...v2.29.0) (2026-11-18)
 
 
