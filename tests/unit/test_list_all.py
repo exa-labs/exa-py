@@ -1,10 +1,9 @@
 """Every list_all/get_all pages through its listing the same way, on Exa and AsyncExa.
 
 Each listing is driven through two stubbed pages. The test pins the items
-returned and the arguments each page fetch got: the first cursor (agent
-monitors resume from the caller's ``cursor``, every other listing starts at the
-first page), the next cursor, and an extra ``cursor`` query that is sent with
-the first page only.
+returned and the arguments each page fetch got: the caller's ``cursor`` on the
+first page, the next cursor after it, an extra ``cursor`` query that is sent
+with the first page only, and extra headers sent with every page.
 """
 
 from types import SimpleNamespace
@@ -16,21 +15,21 @@ from exa_py import AsyncExa, Exa
 BETAS = {"betas": ["test-beta"]}
 
 # (name, path to the client, list_all, get_all, path to the page fetch from the client,
-#  leading arguments, extra keyword arguments, resumes from the caller's cursor)
+#  leading arguments, extra keyword arguments)
 LISTINGS = [
-    ("agent.runs", "agent.runs", "list_all", "get_all", "list", (), {}, False),
-    ("beta.agent.runs", "beta.agent.runs", "list_all", "get_all", "list", (), BETAS, False),
-    ("beta.agent.monitors", "beta.agent.monitors", "list_all", "get_all", "list", (), BETAS, True),
-    ("entities", "beta.agent.monitors.entities", "list_all", "get_all", "list", ("am_1",), BETAS, True),
-    ("changes", "beta.agent.monitors.changes", "list_all", "get_all", "list", ("am_1",), BETAS, True),
-    ("monitors", "monitors", "list_all", "get_all", "list", (), {}, False),
-    ("monitors.runs", "monitors.runs", "list_all", "get_all", "list", ("sm_1",), {}, False),
-    ("websets", "websets", "list_all", "get_all", "list", (), {}, False),
-    ("websets.events", "websets.events", "list_all", "get_all", "list", (), {}, False),
-    ("websets.imports", "websets.imports", "list_all", "get_all", "list", (), {}, False),
-    ("websets.items", "websets.items", "list_all", "get_all", "list", ("ws_1",), {}, False),
-    ("websets.monitors", "websets.monitors", "list_all", "get_all", "list", (), {}, False),
-    ("websets.webhooks", "websets.webhooks", "list_all", "get_all", "list", (), {}, False),
+    ("agent.runs", "agent.runs", "list_all", "get_all", "list", (), {}),
+    ("beta.agent.runs", "beta.agent.runs", "list_all", "get_all", "list", (), BETAS),
+    ("beta.agent.monitors", "beta.agent.monitors", "list_all", "get_all", "list", (), BETAS),
+    ("entities", "beta.agent.monitors.entities", "list_all", "get_all", "list", ("am_1",), BETAS),
+    ("changes", "beta.agent.monitors.changes", "list_all", "get_all", "list", ("am_1",), BETAS),
+    ("monitors", "monitors", "list_all", "get_all", "list", (), {}),
+    ("monitors.runs", "monitors.runs", "list_all", "get_all", "list", ("sm_1",), {}),
+    ("websets", "websets", "list_all", "get_all", "list", (), {}),
+    ("websets.events", "websets.events", "list_all", "get_all", "list", (), {}),
+    ("websets.imports", "websets.imports", "list_all", "get_all", "list", (), {}),
+    ("websets.items", "websets.items", "list_all", "get_all", "list", ("ws_1",), {}),
+    ("websets.monitors", "websets.monitors", "list_all", "get_all", "list", (), {}),
+    ("websets.webhooks", "websets.webhooks", "list_all", "get_all", "list", (), {}),
     (
         "webhook attempts",
         "websets.webhooks",
@@ -39,7 +38,6 @@ LISTINGS = [
         "attempts.list",
         ("wh_1",),
         {},
-        False,
     ),
 ]
 
@@ -79,74 +77,67 @@ def _stub_pages(client, fetch_path, *, is_async):
     return calls
 
 
-def _assert_calls(calls, lead, resumes):
+def _assert_calls(calls, lead):
     assert [args for args, _ in calls] == [lead, lead]
     first, second = (kwargs for _, kwargs in calls)
-    assert first["cursor"] == ("c0" if resumes else None)
+    assert first["cursor"] == "c0"
     assert second["cursor"] == "c1"
     assert first["limit"] == second["limit"] == 2
     assert first["extra_query"] == {"cursor": "x0", "debug": "1"}
     assert second["extra_query"] == {"debug": "1"}
+    assert first["extra_headers"] == second["extra_headers"] == {"X-Trace": "t1"}
 
 
-def _list_all_kwargs(extra_kwargs, resumes):
-    kwargs = {**extra_kwargs, "limit": 2, "extra_query": {"cursor": "x0", "debug": "1"}}
-    # Only agent monitors take a starting cursor.
-    if resumes:
-        kwargs["cursor"] = "c0"
-    return kwargs
+def _list_all_kwargs(extra_kwargs):
+    return {
+        **extra_kwargs,
+        "cursor": "c0",
+        "limit": 2,
+        "extra_query": {"cursor": "x0", "debug": "1"},
+        "extra_headers": {"X-Trace": "t1"},
+    }
 
 
 IDS = [listing[0] for listing in LISTINGS]
 
 
 @pytest.mark.parametrize(
-    ("name", "path", "list_all", "get_all", "fetch", "lead", "extra", "resumes"),
+    ("name", "path", "list_all", "get_all", "fetch", "lead", "extra"),
     LISTINGS,
     ids=IDS,
 )
-def test_sync_list_all_and_get_all(name, path, list_all, get_all, fetch, lead, extra, resumes):
+def test_sync_list_all_and_get_all(name, path, list_all, get_all, fetch, lead, extra):
     client = _resolve(Exa("test-key"), path)
-    kwargs = _list_all_kwargs(extra, resumes)
+    kwargs = _list_all_kwargs(extra)
 
     calls = _stub_pages(client, fetch, is_async=False)
     assert list(getattr(client, list_all)(*lead, **kwargs)) == ["a", "b", "c"]
-    _assert_calls(calls, lead, resumes)
+    _assert_calls(calls, lead)
 
     calls = _stub_pages(client, fetch, is_async=False)
     assert getattr(client, get_all)(*lead, **kwargs) == ["a", "b", "c"]
-    _assert_calls(calls, lead, resumes)
+    _assert_calls(calls, lead)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("name", "path", "list_all", "get_all", "fetch", "lead", "extra", "resumes"),
+    ("name", "path", "list_all", "get_all", "fetch", "lead", "extra"),
     LISTINGS,
     ids=IDS,
 )
 async def test_async_list_all_and_get_all(
-    name, path, list_all, get_all, fetch, lead, extra, resumes
+    name, path, list_all, get_all, fetch, lead, extra
 ):
     client = _resolve(AsyncExa("test-key"), path)
-    kwargs = _list_all_kwargs(extra, resumes)
+    kwargs = _list_all_kwargs(extra)
 
     calls = _stub_pages(client, fetch, is_async=True)
     assert [item async for item in getattr(client, list_all)(*lead, **kwargs)] == ["a", "b", "c"]
-    _assert_calls(calls, lead, resumes)
+    _assert_calls(calls, lead)
 
     calls = _stub_pages(client, fetch, is_async=True)
     assert await getattr(client, get_all)(*lead, **kwargs) == ["a", "b", "c"]
-    _assert_calls(calls, lead, resumes)
-
-
-def test_list_all_ignores_values_sent_to_it():
-    client = Exa("test-key").websets
-    client.list = lambda **kwargs: PAGES[1]
-    listing = client.list_all()
-
-    assert next(listing) == "c"
-    with pytest.raises(StopIteration):
-        listing.send("ignored")
+    _assert_calls(calls, lead)
 
 
 @pytest.mark.parametrize(

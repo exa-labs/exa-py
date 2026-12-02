@@ -9,14 +9,14 @@ import json
 import threading
 import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 import httpx
 import pytest
 import requests
 
 from exa_py import AsyncExa, Exa, ExaTimeoutError, ExaWarning
-from exa_py.api import AnswerResult, SearchStreamChunk, SearchWarning, _is_json_content_type
+from exa_py.api import AnswerResult, SearchStreamChunk, SearchWarning
 
 API_KEY = "test-key"
 JSON_CONTENT_TYPE = "application/json; charset=utf-8"
@@ -107,7 +107,9 @@ class _Server:
         self._http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self._http.daemon_threads = True
         self.url = f"http://127.0.0.1:{self._http.server_address[1]}"
-        threading.Thread(target=self._http.serve_forever, daemon=True).start()
+        threading.Thread(
+            target=self._http.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+        ).start()
 
     def reply(self, body: Any, status: int = 200, content_type: str = JSON_CONTENT_TYPE) -> None:
         """Answer with `body`, serialized as JSON unless it is already a string."""
@@ -295,14 +297,15 @@ async def test_a_slow_json_body_is_not_cut_once_the_response_starts(server, clie
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("client", CLIENTS)
-async def test_an_event_stream_is_still_parsed_as_one(server, client):
+@pytest.mark.parametrize("content_type", ["text/event-stream; charset=utf-8", "text/plain"])
+async def test_a_response_not_typed_as_json_is_parsed_as_an_event_stream(server, client, content_type):
     events = [
         {"choices": [{"index": 0, "delta": {"content": "Hello"}}]},
         {"type": "results", "results": [], "warnings": [IGNORED_START]},
     ]
     server.reply(
         "".join(f"data: {json.dumps(event)}\n\n" for event in events) + "data: [DONE]\n\n",
-        content_type="text/event-stream; charset=utf-8",
+        content_type=content_type,
     )
 
     chunks = await call(client, server.url, "stream_search")
@@ -313,19 +316,15 @@ async def test_an_event_stream_is_still_parsed_as_one(server, client):
     ]
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client", CLIENTS)
 @pytest.mark.parametrize(
-    "content_type, expected",
-    [
-        ("application/json", True),
-        ("application/json; charset=utf-8", True),
-        ("Application/JSON;charset=UTF-8", True),
-        ("application/problem+json", True),
-        ("text/event-stream", False),
-        ("text/event-stream; charset=utf-8", False),
-        ("text/html", False),
-        ("", False),
-        (None, False),
-    ],
+    "content_type",
+    ["application/json", "Application/JSON;charset=UTF-8", "application/problem+json"],
 )
-def test_is_json_content_type(content_type: Optional[str], expected: bool):
-    assert _is_json_content_type(content_type) is expected
+async def test_any_json_content_type_is_read_as_the_whole_response(server, client, content_type):
+    server.reply(SEARCH_RESPONSE, content_type=content_type)
+
+    chunks = await call(client, server.url, "stream_search")
+
+    assert chunks == [SearchStreamChunk(citations=RESULT_CITATIONS)]

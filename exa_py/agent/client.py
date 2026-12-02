@@ -116,7 +116,7 @@ class AgentRunEventsClient(AgentBaseClient):
         Args:
             run_id: The ID of the Agent run.
             cursor: Pagination cursor from a previous response.
-            limit: Maximum number of events to return.
+            limit: Maximum number of events to return (1-100, default 20).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
         Returns:
@@ -286,7 +286,7 @@ class AgentRunsClient(AgentBaseClient):
 
         Args:
             cursor: Pagination cursor from a previous response.
-            limit: Maximum number of runs to return.
+            limit: Maximum number of runs to return (1-100, default 20).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
         Returns:
@@ -304,11 +304,12 @@ class AgentRunsClient(AgentBaseClient):
         response = self.request("", method="GET", params=params, **extra)
         return ListAgentRunsResponse.model_validate(response)
 
-    def list_all(self, *, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[AgentRun]:
+    def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[AgentRun]:
         """Iterate through all Agent runs, handling pagination automatically.
 
         Args:
-            limit: Maximum number of runs to return per page.
+            cursor: Cursor of the page to start from.
+            limit: Maximum number of runs to return per page (1-100, default 20).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
         Yields:
@@ -325,13 +326,15 @@ class AgentRunsClient(AgentBaseClient):
         yield from paginate(
             lambda cursor, extra: self.list(cursor=cursor, limit=limit, **extra),
             extra,
+            cursor,
         )
 
-    def get_all(self, *, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> list[AgentRun]:
+    def get_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> list[AgentRun]:
         """Collect all Agent runs into a list.
 
         Args:
-            limit: Maximum number of runs to return per page.
+            cursor: Cursor of the page to start from.
+            limit: Maximum number of runs to return per page (1-100, default 20).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
         Returns:
@@ -345,7 +348,7 @@ class AgentRunsClient(AgentBaseClient):
             runs = exa.agent.runs.get_all()
             print(len(runs))
         """
-        return list(self.list_all(limit=limit, **extra))
+        return list(self.list_all(limit=limit, cursor=cursor, **extra))
 
     def cancel(self, run_id: str, **extra: Unpack[ExtraRequestOptions]) -> AgentRun:
         """Cancel a queued or running Agent run.
@@ -662,19 +665,20 @@ class AgentBetaRunsClient(AgentRunsClient):
         return ListAgentRunsResponse.model_validate(response)
 
     def list_all(
-        self, *, betas: Optional[Sequence[str]] = None, limit: Optional[int] = None,
+        self, *, cursor: Optional[str] = None, betas: Optional[Sequence[str]] = None, limit: Optional[int] = None,
         **extra: Unpack[ExtraRequestOptions],
     ) -> Iterator[AgentRun]:
         yield from paginate(
             lambda cursor, extra: self.list(betas=betas, cursor=cursor, limit=limit, **extra),
             extra,
+            cursor,
         )
 
     def get_all(
-        self, *, betas: Optional[Sequence[str]] = None, limit: Optional[int] = None,
+        self, *, cursor: Optional[str] = None, betas: Optional[Sequence[str]] = None, limit: Optional[int] = None,
         **extra: Unpack[ExtraRequestOptions],
     ) -> list[AgentRun]:
-        return list(self.list_all(betas=betas, limit=limit, **extra))
+        return list(self.list_all(betas=betas, limit=limit, cursor=cursor, **extra))
 
     def cancel(self, run_id: str, *, betas: Optional[Sequence[str]] = None, **extra: Unpack[ExtraRequestOptions]) -> AgentRun:
         response = self.request(

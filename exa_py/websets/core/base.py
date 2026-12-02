@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pydantic import ConfigDict, BaseModel, AnyUrl
 from enum import Enum
-from typing import Any, Dict, Optional, TypeVar, Generic, Type, get_origin, get_args, Union
+from typing import Any, Dict, Optional, Tuple, TypeVar, Generic, Type, get_origin, get_args, Union
 from typing_extensions import Unpack
 from ...request_options import ExtraRequestOptions, given_request_options
 
@@ -35,19 +35,17 @@ class ExaBaseModel(BaseModel):
         json_encoders={AnyUrl: str}  # Convert AnyUrl to string when serializing to JSON
     )
 
-class WebsetsBaseClient:
-    base_url: str
-
-    """Base client for Exa API resources."""
+class _WebsetsRequestPreparation:
+    """What the sync and async Websets base clients do before sending a request."""
 
     def __init__(self, client):
         """Initialize the client.
         
         Args:
-            client: The parent Exa client.
+            client: The parent Exa or AsyncExa client.
         """
         self._client = client
-        
+
     def _prepare_data(self, data: Union[Dict[str, Any], ExaBaseModel, str], model_class: Optional[Type[ModelT]] = None) -> Union[Dict[str, Any], str]:
         """Prepare data for API request, converting dict to model if needed.
         
@@ -74,6 +72,45 @@ class WebsetsBaseClient:
         else:
             raise TypeError(f"Expected dict, ExaBaseModel, or str, got {type(data)}")
         
+    def _request_arguments(
+        self,
+        endpoint: str,
+        data: Optional[Union[Dict[str, Any], ExaBaseModel, str]],
+        headers: Optional[Dict[str, str]],
+        options: Optional[Dict[str, Any]],
+    ) -> Tuple[str, Optional[Union[Dict[str, Any], str]], Dict[str, Any]]:
+        """Return the path, the payload and the header arguments of a request.
+
+        The header arguments are empty when neither ``headers`` nor ``options``
+        sets a header, so the parent client is called without ``headers``.
+        """
+        if isinstance(data, ExaBaseModel):
+            data = data.model_dump(mode='json', by_alias=True, exclude_none=True)
+
+        final_headers: Dict[str, str] = {}
+        if options:
+            # A RequestOptions model
+            if hasattr(options, 'priority') or hasattr(options, 'headers'):
+                if hasattr(options, 'priority') and options.priority:
+                    final_headers['x-exa-websets-priority'] = options.priority
+                if hasattr(options, 'headers') and options.headers:
+                    final_headers.update(options.headers)
+            elif isinstance(options, dict):
+                if 'priority' in options:
+                    final_headers['x-exa-websets-priority'] = options['priority']
+                if 'headers' in options:
+                    final_headers.update(options.get('headers', {}))
+        if headers:
+            final_headers.update(headers)
+
+        path = "/websets/" + endpoint.removeprefix("/")
+        return path, data, ({"headers": final_headers} if final_headers else {})
+
+
+class WebsetsBaseClient(_WebsetsRequestPreparation):
+    base_url: str
+    """Base client for Exa API resources."""
+
     def request(self, endpoint: str, data: Optional[Union[Dict[str, Any], ExaBaseModel, str]] = None, 
                 method: str = "POST", params: Optional[Dict[str, Any]] = None, 
                 headers: Optional[Dict[str, str]] = None, options: Optional[Dict[str, Any]] = None, **extra: Unpack[ExtraRequestOptions]) -> Dict[str, Any]:
@@ -92,43 +129,5 @@ class WebsetsBaseClient:
             Dict[str, Any]: The API response.
         """
         extra = given_request_options(extra)
-        if isinstance(data, str):
-            # If data is a string, pass it as is
-            pass
-        elif data is not None and isinstance(data, ExaBaseModel):
-            # If data is a model instance, convert it to a dict
-            data = data.model_dump(mode='json', by_alias=True, exclude_none=True)
-            
-        # Process options to build headers
-        final_headers = {}
-        
-        # If options are provided, process them
-        if options:
-            # Handle RequestOptions model
-            if hasattr(options, 'priority') or hasattr(options, 'headers'):
-                # It's a RequestOptions instance
-                if hasattr(options, 'priority') and options.priority:
-                    final_headers['x-exa-websets-priority'] = options.priority
-                if hasattr(options, 'headers') and options.headers:
-                    final_headers.update(options.headers)
-            # Handle dict options
-            elif isinstance(options, dict):
-                if 'priority' in options:
-                    final_headers['x-exa-websets-priority'] = options['priority']
-                if 'headers' in options:
-                    final_headers.update(options.get('headers', {}))
-        
-        # Merge with any directly passed headers
-        if headers:
-            final_headers.update(headers)
-            
-        # Ensure proper URL construction by removing leading slash from endpoint if present
-        if endpoint.startswith("/"):
-            endpoint = endpoint[1:]
-            
-        # Only pass headers if there are any
-        if final_headers:
-            return self._client.request("/websets/" + endpoint, data=data, method=method, params=params, headers=final_headers, **extra)
-        else:
-            return self._client.request("/websets/" + endpoint, data=data, method=method, params=params, **extra) 
-
+        path, data, header_arguments = self._request_arguments(endpoint, data, headers, options)
+        return self._client.request(path, data=data, method=method, params=params, **header_arguments, **extra)

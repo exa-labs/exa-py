@@ -151,6 +151,16 @@ def merge_query(
     return {**(params or {}), **extra}
 
 
+def _pagination_params(cursor: Optional[str] = None, limit: Optional[int] = None) -> Dict[str, str]:
+    """Return the query parameters of a listing for its cursor and page size."""
+    params: Dict[str, str] = {}
+    if cursor is not None:
+        params["cursor"] = cursor
+    if limit is not None:
+        params["limit"] = str(limit)
+    return params
+
+
 def options_for_next_page(extra: ExtraRequestOptions) -> ExtraRequestOptions:
     """Return `extra` for the pages of a listing after the first.
 

@@ -100,10 +100,11 @@ class MonitorsClient(WebsetsBaseClient):
         response = self.request(f"/v0/monitors/{monitor_id}", method="DELETE", **extra)
         return Monitor.model_validate(response)
 
-    def list_all(self, *, limit: Optional[int] = None, webset_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[Monitor]:
+    def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, webset_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[Monitor]:
         """Iterate through all Monitors, handling pagination automatically.
 
         Args:
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page (1-200, default 25).
             webset_id (str, optional): The id of the Webset to list monitors for.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
@@ -124,12 +125,14 @@ class MonitorsClient(WebsetsBaseClient):
                 cursor=cursor, limit=limit, webset_id=webset_id, **extra
             ),
             extra,
+            cursor,
         )
 
-    def get_all(self, *, limit: Optional[int] = None, webset_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Monitor]:
+    def get_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, webset_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Monitor]:
         """Collect all Monitors into a list.
 
         Args:
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page (1-200, default 25).
             webset_id (str, optional): The id of the Webset to list monitors for.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
@@ -144,7 +147,7 @@ class MonitorsClient(WebsetsBaseClient):
             exa = Exa(os.environ["EXA_API_KEY"])
             monitors = exa.websets.monitors.get_all(webset_id="ws_123")
         """
-        return list(self.list_all(limit=limit, webset_id=webset_id, **extra))
+        return list(self.list_all(limit=limit, webset_id=webset_id, cursor=cursor, **extra))
 
 
 class AsyncMonitorsClient(WebsetsAsyncBaseClient):
@@ -203,10 +206,11 @@ class AsyncMonitorsClient(WebsetsAsyncBaseClient):
         response = await self.request(f"/v0/monitors/{monitor_id}", method="DELETE", **extra)
         return Monitor.model_validate(response)
 
-    async def list_all(self, *, limit: Optional[int] = None, webset_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[Monitor]:
+    async def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, webset_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[Monitor]:
         """Iterate through all Monitors, handling pagination automatically.
 
         Args:
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page (1-200, default 25).
             webset_id (str, optional): The id of the Webset to list monitors for.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
@@ -227,13 +231,15 @@ class AsyncMonitorsClient(WebsetsAsyncBaseClient):
                 cursor=cursor, limit=limit, webset_id=webset_id, **extra
             ),
             extra,
+            cursor,
         ):
             yield monitor
 
-    async def get_all(self, *, limit: Optional[int] = None, webset_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Monitor]:
+    async def get_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, webset_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Monitor]:
         """Collect all Monitors into a list.
 
         Args:
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page (1-200, default 25).
             webset_id (str, optional): The id of the Webset to list monitors for.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
@@ -248,4 +254,4 @@ class AsyncMonitorsClient(WebsetsAsyncBaseClient):
             exa = AsyncExa(os.environ["EXA_API_KEY"])
             monitors = await exa.websets.monitors.get_all(webset_id="ws_123")
         """
-        return [monitor async for monitor in self.list_all(limit=limit, webset_id=webset_id, **extra)]
+        return [monitor async for monitor in self.list_all(limit=limit, webset_id=webset_id, cursor=cursor, **extra)]

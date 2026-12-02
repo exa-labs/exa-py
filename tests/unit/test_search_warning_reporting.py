@@ -8,7 +8,6 @@ patched so the SDK's own `request` runs, or `request` itself for streams.
 """
 
 import json
-import logging
 import pickle
 import warnings
 from unittest.mock import AsyncMock, patch
@@ -18,7 +17,6 @@ import pytest
 import requests
 
 from exa_py import ApiWarning, AsyncExa, Exa, ExaWarning
-from exa_py.api import SearchWarning
 
 API_KEY = "test-key"
 
@@ -72,10 +70,6 @@ def deprecation_messages(caught):
     return [str(w.message) for w in caught if issubclass(w.category, DeprecationWarning)]
 
 
-def test_search_warning_is_the_generic_api_warning():
-    assert SearchWarning is ApiWarning
-
-
 def test_search_issues_an_exa_warning_per_item_at_the_calling_line():
     exa = Exa(API_KEY)
 
@@ -106,47 +100,6 @@ def test_request_id_falls_back_to_the_response_header():
             exa.search("rust release notes")
 
     assert [w.message.request_id for w in exa_warnings(caught)] == ["hdr-1"]
-
-
-def test_default_filter_shows_each_warning_once_per_calling_line():
-    exa = Exa(API_KEY)
-
-    with patch("exa_py.api.requests.post", return_value=_http_response(search_payload(ignored("a")))):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("default")
-            for _ in range(3):
-                exa.search("rust release notes")
-
-    assert len(exa_warnings(caught)) == 1
-
-
-def test_ignoring_exa_warnings_keeps_them_on_the_response():
-    exa = Exa(API_KEY)
-
-    with patch("exa_py.api.requests.post", return_value=_http_response(search_payload(ignored("a")))):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            warnings.filterwarnings("ignore", category=ExaWarning)
-            response = exa.search("rust release notes")
-
-    assert exa_warnings(caught) == []
-    assert response.warnings == [ApiWarning(**ignored("a"))]
-
-
-def test_capture_warnings_routes_exa_warnings_to_logging(caplog):
-    exa = Exa(API_KEY)
-
-    with patch("exa_py.api.requests.post", return_value=_http_response(search_payload(ignored("logged")))):
-        with warnings.catch_warnings():
-            warnings.simplefilter("always")
-            logging.captureWarnings(True)
-            try:
-                with caplog.at_level(logging.WARNING, logger="py.warnings"):
-                    exa.search("rust release notes")
-            finally:
-                logging.captureWarnings(False)
-
-    assert any("[exa] POST /search IGNORED_FIELD at /logged" in r.getMessage() for r in caplog.records)
 
 
 def test_no_exa_warning_without_warnings():

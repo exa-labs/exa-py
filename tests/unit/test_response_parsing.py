@@ -55,6 +55,7 @@ RESPONSE = {
     "warnings": [{"code": "IGNORED_FIELD", "path": "/foo", "message": "foo is ignored"}],
     "notices": [{"code": "RESTRICTIONS_RELAXED", "path": "/query", "message": "relaxed"}],
     "statuses": [{"id": "https://example.com/a", "status": "success", "source": "cached"}],
+    "requestId": "req-123",
 }
 
 # Which response-level fields each endpoint reads from the payload.
@@ -108,6 +109,7 @@ def assert_response(response, kept_fields):
     assert response.auto_date == "2025-01-01"
     assert response.cost_dollars == CostDollars(total=0.005, search={"neural": 0.005})
     assert response.search_time == 123.4
+    assert response.request_id == "req-123"
     for field, expected in EXPECTED_OPTIONAL.items():
         assert getattr(response, field) == (expected if field in kept_fields else None), field
 
@@ -139,8 +141,11 @@ def test_missing_optional_fields_parse_as_none(method, arg, kept_fields):
 
     assert response.results[0].url == "https://example.com/a"
     assert response.results[0].entities is None
+    assert response.results[0].crawl_date is None
     assert response.resolved_search_type is None
     assert response.auto_date is None
     assert response.cost_dollars is None
     assert response.search_time is None
+    assert response.warnings is None
+    assert response.request_id is None
     assert response.statuses == ([] if "statuses" in kept_fields else None)

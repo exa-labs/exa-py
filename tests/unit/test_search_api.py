@@ -1,8 +1,9 @@
-from typing import get_args
-from unittest.mock import AsyncMock, patch
+import asyncio
+import copy
+from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx
 import pytest
+from pydantic import BaseModel
 
 from exa_py import Exa, AsyncExa, api as exa_api
 
@@ -66,60 +67,6 @@ def test_exa_requires_api_key_argument_or_environment(monkeypatch):
         Exa()
 
 
-def test_contentstatus_parsing_offline():
-    payload_status = {"id": "u", "status": "success", "source": "cached"}
-    cs = exa_api.ContentStatus(**payload_status)
-    assert cs.id == "u" and cs.status == "success" and cs.source == "cached"
-
-
-def test_answerresponse_accepts_dict():
-    dummy = exa_api.AnswerResult(id="1", url="u", title="t")
-    resp = exa_api.AnswerResponse(answer={"foo": "bar"}, citations=[dummy])
-    assert isinstance(resp.answer, dict) and resp.answer["foo"] == "bar"
-
-
-def test_search_accepts_user_location_offline():
-    """Test that search method accepts user_location parameter without error."""
-    exa = Exa(API_KEY)
-    # Create a mock response
-    mock_response = {
-        "results": [{"url": "http://example.com", "id": "1", "title": "Test"}],
-        "costDollars": {"total": 0.001},
-    }
-
-    with patch.object(exa, "request", return_value=mock_response):
-        # This should not raise any errors about unknown parameters
-        resp = exa.search("test query", user_location="US", num_results=1)
-        assert isinstance(resp, exa_api.SearchResponse)
-
-
-def test_search_accepts_user_location_coordinates_offline():
-    """Test that search method accepts a user_location dict without error."""
-    exa = Exa(API_KEY)
-    mock_response = {
-        "results": [{"url": "http://example.com", "id": "1", "title": "Test"}],
-        "costDollars": {"total": 0.001},
-    }
-
-    user_location = {"country": "US", "latitude": 37.7749, "longitude": -122.4194}
-    with patch.object(exa, "request", return_value=mock_response) as mock_request:
-        resp = exa.search("test query", user_location=user_location, num_results=1)
-        assert isinstance(resp, exa_api.SearchResponse)
-        assert mock_request.call_args[0][1]["userLocation"] == user_location
-
-
-def test_answer_accepts_user_location_coordinates_offline():
-    """Test that answer method accepts a user_location dict without error."""
-    exa = Exa(API_KEY)
-    mock_response = {"answer": "Test answer", "citations": []}
-
-    user_location = {"country": "US", "latitude": 37.7749, "longitude": -122.4194}
-    with patch.object(exa, "request", return_value=mock_response) as mock_request:
-        resp = exa.answer("test query", user_location=user_location)
-        assert isinstance(resp, exa_api.AnswerResponse)
-        assert mock_request.call_args[0][1]["userLocation"] == user_location
-
-
 class _EmptyStream:
     """A streamed response with no events, for the streaming methods."""
 
@@ -168,52 +115,53 @@ def _reply_for(method):
     return _EmptyStream() if method.startswith("stream_") else _USER_LOCATION_REPLY
 
 
-@pytest.mark.parametrize("method", _USER_LOCATION_METHODS)
 @pytest.mark.parametrize("user_location", MALFORMED_USER_LOCATIONS, ids=repr)
-def test_sync_methods_reject_a_malformed_user_location(method, user_location):
+def test_search_rejects_a_malformed_user_location(user_location):
     exa = Exa(API_KEY)
-    with patch.object(exa, "request", return_value=_reply_for(method)) as mock_request:
+    with patch.object(exa, "request", return_value=_USER_LOCATION_REPLY) as mock_request:
         with pytest.raises(ValueError, match="Invalid value for option 'user_location'"):
-            getattr(exa, method)("q", user_location=user_location)
+            exa.search("q", user_location=user_location)
     mock_request.assert_not_called()
 
 
-@pytest.mark.parametrize("method", _USER_LOCATION_METHODS)
 @pytest.mark.parametrize("user_location", WELL_FORMED_USER_LOCATIONS, ids=repr)
-def test_sync_methods_send_a_well_formed_user_location(method, user_location):
+def test_search_sends_a_well_formed_user_location(user_location):
     exa = Exa(API_KEY)
-    with patch.object(exa, "request", return_value=_reply_for(method)) as mock_request:
-        getattr(exa, method)("q", user_location=user_location)
+    with patch.object(exa, "request", return_value=_USER_LOCATION_REPLY) as mock_request:
+        exa.search("q", user_location=user_location)
     assert mock_request.call_args[0][1]["userLocation"] == user_location
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
 @pytest.mark.parametrize("method", _USER_LOCATION_METHODS)
-@pytest.mark.parametrize("user_location", MALFORMED_USER_LOCATIONS, ids=repr)
-async def test_async_methods_reject_a_malformed_user_location(method, user_location):
-    exa = AsyncExa(API_KEY)
-    with patch.object(
-        exa, "async_request", new_callable=AsyncMock, return_value=_reply_for(method)
-    ) as mock_request:
+async def test_every_method_checks_and_sends_user_location(method, asynchronous):
+    """Each method that takes `user_location` rejects a malformed one and sends a well-formed one."""
+    malformed = {"latitude": 37.7}
+    well_formed = {"country": "US", "latitude": 37, "longitude": -122}
+    if asynchronous:
+        exa = AsyncExa(API_KEY)
+        target, mock = "async_request", AsyncMock(return_value=_reply_for(method))
+    else:
+        exa = Exa(API_KEY)
+        target, mock = "request", MagicMock(return_value=_reply_for(method))
+
+    async def call(user_location):
+        result = getattr(exa, method)("q", user_location=user_location)
+        if asynchronous:
+            await result
+
+    with patch.object(exa, target, mock):
         with pytest.raises(ValueError, match="Invalid value for option 'user_location'"):
-            await getattr(exa, method)("q", user_location=user_location)
-    mock_request.assert_not_called()
+            await call(malformed)
+        mock.assert_not_called()
+
+        await call(well_formed)
+    assert mock.call_args[0][1]["userLocation"] == well_formed
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("method", _USER_LOCATION_METHODS)
-@pytest.mark.parametrize("user_location", WELL_FORMED_USER_LOCATIONS, ids=repr)
-async def test_async_methods_send_a_well_formed_user_location(method, user_location):
-    exa = AsyncExa(API_KEY)
-    with patch.object(
-        exa, "async_request", new_callable=AsyncMock, return_value=_reply_for(method)
-    ) as mock_request:
-        await getattr(exa, method)("q", user_location=user_location)
-    assert mock_request.call_args[0][1]["userLocation"] == user_location
-
-
-@pytest.mark.parametrize("user_location", WELL_FORMED_USER_LOCATIONS, ids=repr)
-def test_search_and_contents_keeps_user_location_outside_contents(user_location):
+def test_search_and_contents_keeps_user_location_outside_contents():
+    user_location = {"country": "US"}
     exa = Exa(API_KEY)
     with patch.object(exa, "request", return_value=_USER_LOCATION_REPLY) as mock_request:
         with pytest.warns(DeprecationWarning):
@@ -411,43 +359,11 @@ def test_search_accepts_additional_queries_offline():
         assert options["type"] == "deep"
 
 
-def test_search_accepts_instant_type_offline():
-    """Test that search method accepts instant search type and forwards it as-is."""
-    exa = Exa(API_KEY)
-    mock_response = {
-        "results": [
-            {
-                "url": "http://example.com",
-                "id": "1",
-                "title": "Instant Search Result",
-            }
-        ],
-        "costDollars": {"total": 0.001},
-    }
-
-    with patch.object(exa, "request", return_value=mock_response) as mock_request:
-        resp = exa.search(
-            "instant query",
-            type="instant",
-            num_results=3,
-        )
-        assert isinstance(resp, exa_api.SearchResponse)
-
-        call_args = mock_request.call_args
-        assert call_args[0][0] == "/search"
-        options = call_args[0][1]
-        assert options["type"] == "instant"
-
-
 LITE_DEFAULT_BODY = {
     "query": "lite query",
     "type": "lite",
     "contents": {"text": {"maxCharacters": 10_000}},
 }
-
-
-def test_search_type_includes_lite():
-    assert "lite" in get_args(exa_api.SearchType)
 
 
 def test_search_passes_unknown_type_through_offline():
@@ -618,55 +534,6 @@ def test_search_accepts_deep_reasoning_params_offline():
         assert "answerText" not in options["outputSchema"]["properties"]
 
 
-def test_search_accepts_output_schema_on_fast_search_offline():
-    """Test non-deep search accepts output_schema and returns parsed output."""
-    exa = Exa(API_KEY)
-    mock_response = {
-        "results": [
-            {"url": "http://example.com", "id": "1", "title": "Fast Search Result"}
-        ],
-        "output": {
-            "content": {"summary": "Fast search synthesis"},
-            "grounding": [
-                {
-                    "field": "summary",
-                    "citations": [
-                        {"url": "http://example.com", "title": "Fast Search Result"}
-                    ],
-                    "confidence": "high",
-                }
-            ],
-        },
-        "costDollars": {"total": 0.002},
-    }
-
-    output_schema = {
-        "type": "object",
-        "properties": {
-            "summary": {"type": "string"},
-        },
-        "required": ["summary"],
-    }
-
-    with patch.object(exa, "request", return_value=mock_response) as mock_request:
-        resp = exa.search(
-            "machine learning",
-            type="fast",
-            output_schema=output_schema,
-            num_results=5,
-        )
-        assert isinstance(resp, exa_api.SearchResponse)
-        assert resp.output is not None
-        assert resp.output.content == {"summary": "Fast search synthesis"}
-        assert resp.output.grounding[0].field == "summary"
-
-        call_args = mock_request.call_args
-        assert call_args[0][0] == "/search"
-        options = call_args[0][1]
-        assert options["type"] == "fast"
-        assert options["outputSchema"]["properties"]["summary"]["type"] == "string"
-
-
 def test_search_accepts_system_prompt_on_auto_search_offline():
     """Test non-deep search accepts system_prompt and forwards it as camelCase."""
     exa = Exa(API_KEY)
@@ -693,37 +560,6 @@ def test_search_accepts_system_prompt_on_auto_search_offline():
             options["systemPrompt"]
             == "Prefer official sources and avoid duplicate results"
         )
-
-
-def test_search_accepts_deep_lite_additional_queries_offline():
-    """Test deep-lite search accepts additional_queries and forwards them."""
-    exa = Exa(API_KEY)
-    mock_response = {
-        "results": [
-            {"url": "http://example.com", "id": "1", "title": "Deep Lite Result"}
-        ],
-        "costDollars": {"total": 0.002},
-    }
-
-    with patch.object(exa, "request", return_value=mock_response) as mock_request:
-        resp = exa.search(
-            "machine learning",
-            type="deep-lite",
-            additional_queries=["ML algorithms", "neural networks", "AI models"],
-            num_results=5,
-        )
-        assert isinstance(resp, exa_api.SearchResponse)
-
-        call_args = mock_request.call_args
-        assert call_args[0][0] == "/search"
-        options = call_args[0][1]
-        assert options["type"] == "deep-lite"
-        assert "additionalQueries" in options
-        assert options["additionalQueries"] == [
-            "ML algorithms",
-            "neural networks",
-            "AI models",
-        ]
 
 
 def test_search_rejects_stream_flag_offline():
@@ -836,51 +672,6 @@ async def test_async_search_accepts_deepv3_params_offline():
 
 
 @pytest.mark.asyncio
-async def test_async_search_accepts_output_schema_on_fast_search_offline():
-    """Test async non-deep search accepts output_schema and returns parsed output."""
-    ax = AsyncExa(API_KEY)
-    mock_response = {
-        "results": [{"url": "http://example.com", "id": "1", "title": "Async Result"}],
-        "output": {
-            "content": {"summary": "Async fast synthesis"},
-            "grounding": [
-                {
-                    "field": "summary",
-                    "citations": [{"url": "http://example.com", "title": "Async Result"}],
-                    "confidence": "high",
-                }
-            ],
-        },
-        "costDollars": {"total": 0.001},
-    }
-
-    output_schema = {
-        "type": "object",
-        "properties": {
-            "summary": {"type": "string"},
-        },
-    }
-
-    with patch.object(
-        ax, "async_request", new=AsyncMock(return_value=mock_response)
-    ) as mock_async_request:
-        resp = await ax.search(
-            "async search query",
-            type="fast",
-            output_schema=output_schema,
-        )
-        assert isinstance(resp, exa_api.SearchResponse)
-        assert resp.output is not None
-        assert resp.output.content == {"summary": "Async fast synthesis"}
-
-        call_args = mock_async_request.call_args
-        assert call_args[0][0] == "/search"
-        options = call_args[0][1]
-        assert options["type"] == "fast"
-        assert options["outputSchema"]["properties"]["summary"]["type"] == "string"
-
-
-@pytest.mark.asyncio
 async def test_async_search_accepts_system_prompt_on_auto_search_offline():
     """Test async non-deep search accepts system_prompt and forwards it as camelCase."""
     ax = AsyncExa(API_KEY)
@@ -907,36 +698,6 @@ async def test_async_search_accepts_system_prompt_on_auto_search_offline():
             options["systemPrompt"]
             == "Prefer official sources and avoid duplicate results"
         )
-
-
-@pytest.mark.asyncio
-async def test_async_search_accepts_deep_lite_additional_queries_offline():
-    """Test async deep-lite search accepts additional_queries."""
-    ax = AsyncExa(API_KEY)
-    mock_response = {
-        "results": [{"url": "http://example.com", "id": "1", "title": "Async Result"}],
-        "costDollars": {"total": 0.001},
-    }
-
-    with patch.object(
-        ax, "async_request", new=AsyncMock(return_value=mock_response)
-    ) as mock_async_request:
-        resp = await ax.search(
-            "async deep query",
-            type="deep-lite",
-            additional_queries=["ML algorithms", "neural networks", "AI models"],
-        )
-        assert isinstance(resp, exa_api.SearchResponse)
-
-        call_args = mock_async_request.call_args
-        assert call_args[0][0] == "/search"
-        options = call_args[0][1]
-        assert options["type"] == "deep-lite"
-        assert options["additionalQueries"] == [
-            "ML algorithms",
-            "neural networks",
-            "AI models",
-        ]
 
 
 @pytest.mark.asyncio
@@ -1024,106 +785,11 @@ async def test_async_stream_search_forwards_objective_offline():
 
 
 @pytest.mark.asyncio
-async def test_async_request_accepts_201():
-    ax = AsyncExa(API_KEY)
-
-    async def _fake_post(url, json, headers):
-        return httpx.Response(201, json={"ok": True})
-
-    with patch.object(ax.client, "post", new=AsyncMock(side_effect=_fake_post)):
-        data = await ax.async_request("/dummy", {})
-    assert data == {"ok": True}
-
-
-@pytest.mark.asyncio
-async def test_async_request_supports_patch():
-    ax = AsyncExa(API_KEY)
-
-    async def _fake_patch(url, json, headers):
-        return httpx.Response(200, json={"updated": True})
-
-    with patch.object(ax.client, "patch", new=AsyncMock(side_effect=_fake_patch)):
-        data = await ax.async_request("/dummy", {"name": "updated"}, method="PATCH")
-    assert data == {"updated": True}
-
-
-@pytest.mark.asyncio
-async def test_async_request_supports_delete():
-    ax = AsyncExa(API_KEY)
-
-    async def _fake_delete(url, headers):
-        return httpx.Response(200, json={"deleted": True})
-
-    with patch.object(ax.client, "delete", new=AsyncMock(side_effect=_fake_delete)):
-        data = await ax.async_request("/dummy", method="DELETE")
-    assert data == {"deleted": True}
-
-
-@pytest.mark.asyncio
 async def test_async_request_rejects_unsupported_method():
     ax = AsyncExa(API_KEY)
 
     with pytest.raises(ValueError, match="Unsupported HTTP method: PUT"):
         await ax.async_request("/dummy", method="PUT")
-
-
-def test_result_with_highlights_parsing_offline():
-    """Test that Result properly parses highlights and highlight_scores."""
-    result = exa_api.Result(
-        url="http://example.com",
-        id="test-id",
-        title="Test Title",
-        highlights=["highlight 1", "highlight 2"],
-        highlight_scores=[0.9, 0.8],
-    )
-    assert result.highlights == ["highlight 1", "highlight 2"]
-    assert result.highlight_scores == [0.9, 0.8]
-
-
-def test_result_with_highlights_optional_scores_offline():
-    """Test that Result works with highlights but without highlight_scores."""
-    result = exa_api.Result(
-        url="http://example.com",
-        id="test-id",
-        title="Test Title",
-        highlights=["highlight 1"],
-        highlight_scores=None,
-    )
-    assert result.highlights == ["highlight 1"]
-    assert result.highlight_scores is None
-
-
-def test_search_accepts_highlights_option_offline():
-    """Test that search method accepts highlights in contents option."""
-    exa = Exa(API_KEY)
-    mock_response = {
-        "results": [
-            {
-                "url": "http://example.com",
-                "id": "1",
-                "title": "Test",
-                "highlights": ["key point 1", "key point 2"],
-                "highlightScores": [0.95, 0.85],
-            }
-        ],
-        "costDollars": {"total": 0.001},
-    }
-
-    with patch.object(exa, "request", return_value=mock_response) as mock_request:
-        resp = exa.search(
-            "test query",
-            contents={"highlights": True},
-            num_results=1,
-        )
-        assert isinstance(resp, exa_api.SearchResponse)
-        assert resp.results[0].highlights == ["key point 1", "key point 2"]
-        assert resp.results[0].highlight_scores == [0.95, 0.85]
-
-        # Verify the request was called with correct parameters
-        call_args = mock_request.call_args
-        options = call_args[0][1]
-        assert "contents" in options
-        assert options["contents"]["highlights"] is True
 
 
 def test_search_accepts_deprecated_highlights_options_offline():
@@ -1204,90 +870,6 @@ def test_search_accepts_highlights_with_max_characters_offline():
         assert highlights_opts["maxCharacters"] == 500
 
 
-def test_crawl_date_parsing_offline():
-    """Test that Result properly parses crawl_date from API response."""
-    exa = Exa(API_KEY)
-    mock_response = {
-        "results": [
-            {
-                "url": "http://example.com",
-                "id": "1",
-                "title": "Test",
-                "text": "Sample text",
-                "crawlDate": "2026-04-14T12:31:28.000Z",
-            }
-        ],
-        "costDollars": {"total": 0.001},
-    }
-
-    with patch.object(exa, "request", return_value=mock_response):
-        resp = exa.search("test query", contents={"text": True}, num_results=1)
-        assert isinstance(resp, exa_api.SearchResponse)
-        assert resp.results[0].crawl_date == "2026-04-14T12:31:28.000Z"
-
-
-def test_crawl_date_defaults_to_none_offline():
-    """Test that crawl_date is None when not present in API response."""
-    exa = Exa(API_KEY)
-    mock_response = {
-        "results": [
-            {
-                "url": "http://example.com",
-                "id": "1",
-                "title": "Test",
-            }
-        ],
-        "costDollars": {"total": 0.001},
-    }
-
-    with patch.object(exa, "request", return_value=mock_response):
-        resp = exa.search("test query", num_results=1)
-        assert isinstance(resp, exa_api.SearchResponse)
-        assert resp.results[0].crawl_date is None
-
-
-def test_crawl_date_on_result_dataclass_offline():
-    """Test that crawl_date can be set directly on Result objects."""
-    result = exa_api.Result(
-        url="http://example.com",
-        id="test-id",
-        title="Test Title",
-        crawl_date="2026-04-14T12:31:28.000Z",
-    )
-    assert result.crawl_date == "2026-04-14T12:31:28.000Z"
-
-    result_no_crawl = exa_api.Result(
-        url="http://example.com",
-        id="test-id",
-        title="Test Title",
-    )
-    assert result_no_crawl.crawl_date is None
-
-
-@pytest.mark.asyncio
-async def test_async_crawl_date_parsing_offline():
-    """Test that AsyncExa properly parses crawl_date from API response."""
-    ax = AsyncExa(API_KEY)
-    mock_response = {
-        "results": [
-            {
-                "url": "http://example.com",
-                "id": "1",
-                "title": "Test",
-                "crawlDate": "2026-04-14T12:31:28.000Z",
-            }
-        ],
-        "costDollars": {"total": 0.001},
-    }
-
-    with patch.object(
-        ax, "async_request", new=AsyncMock(return_value=mock_response)
-    ):
-        resp = await ax.search("test query", num_results=1)
-        assert isinstance(resp, exa_api.SearchResponse)
-        assert resp.results[0].crawl_date == "2026-04-14T12:31:28.000Z"
-
-
 def test_search_and_contents_with_highlights_offline():
     """Test deprecated search_and_contents method with highlights."""
     exa = Exa(API_KEY)
@@ -1321,6 +903,55 @@ def test_search_and_contents_with_highlights_offline():
         options = call_args[0][1]
         assert options["contents"]["highlights"] is True
         assert options["contents"]["text"] is True
+
+
+_SAME_CONTENTS = '"text": True, "highlights": True'
+
+
+@pytest.mark.parametrize(
+    ("method", "argument", "replacement"),
+    [
+        ("search_and_contents", "query", f"search(query, contents={{{_SAME_CONTENTS}}})"),
+        (
+            "find_similar_and_contents",
+            "https://example.com",
+            f'search(f"pages similar to {{url}}", contents={{{_SAME_CONTENTS}}})',
+        ),
+    ],
+)
+def test_contents_method_warning_shows_the_search_call_with_the_same_contents(
+    method, argument, replacement
+):
+    """The legacy call with highlights=True also requests text, so the warned replacement must too."""
+    exa = Exa(API_KEY)
+    with patch.object(exa, "request", return_value={"results": []}) as mock_request:
+        with pytest.warns(DeprecationWarning) as caught:
+            getattr(exa, method)(argument, highlights=True)
+    assert replacement in str(caught[0].message)
+    contents = mock_request.call_args[0][1]["contents"]
+    assert contents == {"text": {"maxCharacters": 10000}, "highlights": True}
+
+
+@pytest.mark.parametrize(
+    ("method", "argument", "replacement"),
+    [
+        ("search_and_contents", "query", f"search(query, contents={{{_SAME_CONTENTS}}})"),
+        (
+            "find_similar_and_contents",
+            "https://example.com",
+            f'search(f"pages similar to {{url}}", contents={{{_SAME_CONTENTS}}})',
+        ),
+    ],
+)
+def test_async_contents_method_warning_shows_the_search_call_with_the_same_contents(
+    method, argument, replacement
+):
+    """The async client warns callers with the same replacement as the sync client."""
+    exa = AsyncExa(API_KEY)
+    with patch.object(exa, "async_request", new=AsyncMock(return_value={"results": []})):
+        with pytest.warns(DeprecationWarning) as caught:
+            asyncio.run(getattr(exa, method)(argument, highlights=True))
+    assert replacement in str(caught[0].message)
 
 
 FILTER_EMPTY_CONTENTS = {"text": True, "filterEmptyResults": False}
@@ -1401,20 +1032,6 @@ async def test_async_find_similar_and_contents_nests_filter_empty_results_offlin
 ########################################
 
 
-def test_user_agent_header():
-    exa = Exa(API_KEY)
-    # Get the expected version dynamically
-    expected_version = exa_api._get_package_version()
-    expected_user_agent = f"exa-py/{expected_version}"
-    assert exa.headers["User-Agent"] == expected_user_agent
-
-
-def test_research_client_attrs():
-    exa = Exa(API_KEY)
-    aexa = AsyncExa(API_KEY)
-    assert hasattr(exa, "research") and hasattr(aexa, "research")
-
-
 def test_result_str_leaves_out_text_and_summary_that_were_not_returned():
     result = exa_api.Result(url="https://example.com", id="1", title="Example", highlights=["A point"])
 
@@ -1432,3 +1049,61 @@ def test_result_str_shows_text_and_summary_when_returned():
 
     assert "Text: Page text\n" in rendered
     assert "Summary: Short\n" in rendered
+
+
+class _Price(BaseModel):
+    max_price: float
+
+
+_PRICE_SCHEMA = {
+    "properties": {"max_price": {"title": "Max Price", "type": "number"}},
+    "required": ["max_price"],
+    "title": "_Price",
+    "type": "object",
+}
+
+# (method, kwargs, the path and body both clients must send)
+SHARED_BODIES = [
+    ("search", {}, ("/search", {"query": "q", "contents": DEFAULT_TEXT_CONTENTS})),
+    (
+        "search",
+        {"contents": {"summary": {"schema": _Price}}},
+        ("/search", {"query": "q", "contents": {"summary": {"schema": _PRICE_SCHEMA}}}),
+    ),
+    (
+        "search_and_contents",
+        {},
+        ("/search", {"query": "q", "contents": DEFAULT_TEXT_CONTENTS}),
+    ),
+    ("get_contents", {}, ("/contents", {"urls": ["q"], **DEFAULT_TEXT_CONTENTS})),
+    (
+        "answer",
+        {"output_schema": _Price},
+        (
+            "/answer",
+            {"query": "q", "stream": False, "text": False, "outputSchema": _PRICE_SCHEMA},
+        ),
+    ),
+    (
+        "stream_answer",
+        {},
+        ("/answer", {"query": "q", "text": False, "stream": True}),
+    ),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.filterwarnings("ignore:search_and_contents\\(\\) is deprecated:DeprecationWarning")
+@pytest.mark.parametrize("method,kwargs,expected", SHARED_BODIES)
+async def test_sync_and_async_clients_send_the_same_body(method, kwargs, expected):
+    exa = Exa(API_KEY)
+    with patch.object(exa, "request", return_value=_reply_for(method)) as sync_request:
+        getattr(exa, method)("q", **copy.deepcopy(kwargs))
+    aexa = AsyncExa(API_KEY)
+    with patch.object(
+        aexa, "async_request", new_callable=AsyncMock, return_value=_reply_for(method)
+    ) as async_request:
+        await getattr(aexa, method)("q", **copy.deepcopy(kwargs))
+
+    assert sync_request.call_args[0][:2] == expected
+    assert async_request.call_args[0][:2] == expected

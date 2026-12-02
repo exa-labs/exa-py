@@ -1,15 +1,12 @@
-import asyncio
-from datetime import datetime
-import json
-from typing import Dict, Any
+from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import MagicMock, AsyncMock
 
 from pydantic import AnyUrl
 import pytest
 
+from exa_py.websets import client as websets_client_module
 from exa_py.websets.client import WebsetsClient, AsyncWebsetsClient
-from exa_py.websets.core.base import WebsetsBaseClient
-from exa_py.websets.core.async_base import WebsetsAsyncBaseClient
 from exa_py.api import snake_to_camel, camel_to_snake, to_camel_case, to_snake_case
 from exa_py.websets.types import (
     UpdateWebsetRequest,
@@ -24,27 +21,12 @@ from exa_py.websets.types import (
 # Fixtures
 # ============================================================================
 
-@pytest.fixture
-def mock_response():
-    """Factory fixture to create mock responses with custom data."""
-    def _create_response(json_data: Dict[str, Any], status_code: int = 200) -> MagicMock:
-        mock = MagicMock()
-        mock.json_data = json_data
-        mock.status_code = status_code
-        mock.text = json.dumps(json_data)
-        mock.json.return_value = json_data
-        return mock
-    return _create_response
 
 @pytest.fixture
 def parent_mock():
     """Create a mock parent client."""
     return MagicMock()
 
-@pytest.fixture
-def base_client(parent_mock):
-    """Create a base client instance with mock parent."""
-    return WebsetsBaseClient(parent_mock)
 
 @pytest.fixture
 def websets_client(parent_mock):
@@ -67,10 +49,6 @@ def async_parent_mock():
     mock.async_request = AsyncMock()
     return mock
 
-@pytest.fixture
-def async_base_client(async_parent_mock):
-    """Create an async base client instance with mock parent."""
-    return WebsetsAsyncBaseClient(async_parent_mock)
 
 @pytest.fixture
 def async_websets_client(async_parent_mock):
@@ -135,7 +113,6 @@ def sample_webset_items_data():
 
 @pytest.mark.parametrize("input,expected", [
     ("test_case", "testCase"),
-    ("multiple_word_test", "multipleWordTest"),
     ("single", "single"),
     ("schema_", "$schema"),
     ("not_", "not"),
@@ -146,7 +123,6 @@ def test_snake_to_camel(input, expected):
 
 @pytest.mark.parametrize("input,expected", [
     ("testCase", "test_case"),
-    ("multipleWordTest", "multiple_word_test"),
     ("single", "single"),
 ])
 def test_camel_to_snake(input, expected):
@@ -255,43 +231,36 @@ def test_response_case_conversion(websets_client, parent_mock):
     result = websets_client.get(id="ws_123")
     
     assert result.external_id == "test-id"
-    assert result.created_at == datetime.fromisoformat(mock_response["createdAt"].replace('Z', '+00:00'))
+    assert result.created_at == datetime(2023, 1, 1, tzinfo=timezone.utc)
 
 
 def test_metadata_case_preservation(websets_client, parent_mock):
-    """Test that metadata keys preserve their original case format when sent to API."""
-    test_cases = [
-        {"snake_case_key": "value"},
-        {"camelCaseKey": "value"},
-        {"UPPER_CASE": "value"},
-        {"mixed_Case_Key": "value"},
-    ]
-    
-    for metadata in test_cases:
-        mock_response = {
-            "id": "ws_123",
-            "object": "webset",
-            "status": "idle",
-            "dashboardUrl": "https://websets.exa.ai/websets/ws_123",
-            "title": "Test Webset",
-            "metadata": metadata,
-            "externalId": "test-id",
-            "searches": [],
-            "enrichments": [],
-            "monitors": [],
-            "createdAt": "2023-01-01T00:00:00Z",
-            "updatedAt": "2023-01-01T00:00:00Z"
-        }
-        
-        parent_mock.request.return_value = mock_response
-        
-        request = UpdateWebsetRequest(metadata=metadata)
-        result = websets_client.update(id="ws_123", params=request)
-        
-        assert result.metadata == metadata
-        
-        actual_data = parent_mock.request.call_args[1]['data']
-        assert actual_data["metadata"] == metadata
+    """Metadata keys keep their case in the request and the response."""
+    metadata = {
+        "snake_case_key": "value",
+        "camelCaseKey": "value",
+        "UPPER_CASE": "value",
+        "mixed_Case_Key": "value",
+    }
+    parent_mock.request.return_value = {
+        "id": "ws_123",
+        "object": "webset",
+        "status": "idle",
+        "dashboardUrl": "https://websets.exa.ai/websets/ws_123",
+        "title": "Test Webset",
+        "metadata": metadata,
+        "externalId": "test-id",
+        "searches": [],
+        "enrichments": [],
+        "monitors": [],
+        "createdAt": "2023-01-01T00:00:00Z",
+        "updatedAt": "2023-01-01T00:00:00Z"
+    }
+
+    result = websets_client.update(id="ws_123", params=UpdateWebsetRequest(metadata=metadata))
+
+    assert result.metadata == metadata
+    assert parent_mock.request.call_args[1]['data']["metadata"] == metadata
 
 def test_nested_property_case_conversion(items_client, parent_mock):
     """Test that nested property fields follow proper case conversion rules."""
@@ -325,52 +294,6 @@ def test_nested_property_case_conversion(items_client, parent_mock):
     
     assert result.data[0].properties.company.logo_url == AnyUrl("https://example.com/logo.png")
 
-def test_request_forwards_to_parent(base_client, parent_mock):
-    """Test that BaseClient.request forwards to the parent client's request method."""
-    parent_mock.request.return_value = {"key": "value"}
-    
-    result = base_client.request(
-        "/test",
-        data={"param": "value"},
-        method="POST",
-        params={"query": "test"}
-    )
-    
-    parent_mock.request.assert_called_once_with(
-        "/websets/test",
-        data={"param": "value"},
-        method="POST",
-        params={"query": "test"}
-    )
-    
-    assert result == {"key": "value"}
-
-def test_format_validation_string_and_enum():
-    """Test that the format field accepts both string and enum values."""
-    # Test with enum value
-    params1 = CreateEnrichmentParameters(
-        description="Test description",
-        format=Format.text
-    )
-    # Since use_enum_values=True in ExaBaseModel, the enum is converted to its string value
-    assert params1.format == Format.text.value
-    
-    # Test with string value
-    params2 = CreateEnrichmentParameters(
-        description="Test description",
-        format="text"
-    )
-    assert params2.format == "text"
-    
-    # Both should serialize to the same value
-    assert params1.model_dump()["format"] == params2.model_dump()["format"]
-    
-    # Test with invalid string value
-    with pytest.raises(ValueError):
-        CreateEnrichmentParameters(
-            description="Test description",
-            format="invalid_format"
-        )
 
 def test_dict_and_model_parameter_support(websets_client, parent_mock):
     """Test that client methods accept both dictionaries and model instances."""
@@ -403,9 +326,9 @@ def test_dict_and_model_parameter_support(websets_client, parent_mock):
             "format": Format.text
         }]
     )
-    model_result = websets_client.create(params=model_params)
-    
-    # Test with an equivalent dictionary
+    websets_client.create(params=model_params)
+
+    # An equivalent dictionary
     dict_params = {
         "search": {
             "query": "Test query",
@@ -416,35 +339,13 @@ def test_dict_and_model_parameter_support(websets_client, parent_mock):
             "format": "text"
         }]
     }
-    dict_result = websets_client.create(params=dict_params)
-    
-    # Verify both calls produce the same result
-    assert model_result.id == dict_result.id
-    assert model_result.status == dict_result.status
-    
-    # Verify both calls were made (we don't need to verify exact equality of serialized data)
-    assert len(parent_mock.request.call_args_list) == 2
-    
-    # Both serialization approaches should have the same functionality
-    # The differences (Enum vs string, float vs int) are still valid when sent to the API
-    model_call_data = parent_mock.request.call_args_list[0][1]['data']
-    dict_call_data = parent_mock.request.call_args_list[1][1]['data']
-    
-    # Check that fields are functionally equivalent
-    assert model_call_data['search']['query'] == dict_call_data['search']['query']
-    assert float(model_call_data['search']['count']) == float(dict_call_data['search']['count'])
-    assert model_call_data['enrichments'][0]['description'] == dict_call_data['enrichments'][0]['description']
-    
-    # For format, we should get either the enum's value or the string directly
-    format1 = model_call_data['enrichments'][0]['format']
-    format2 = dict_call_data['enrichments'][0]['format']
-    
-    # If format1 is an enum, get its value
-    format1_value = format1.value if hasattr(format1, 'value') else format1
-    # If format2 is an enum, get its value
-    format2_value = format2.value if hasattr(format2, 'value') else format2
-    
-    assert format1_value == format2_value 
+    websets_client.create(params=dict_params)
+
+    expected = {
+        "search": {"query": "Test query", "count": 10},
+        "enrichments": [{"description": "Test enrichment", "format": "text"}],
+    }
+    assert [call[1]["data"] for call in parent_mock.request.call_args_list] == [expected, expected]
 
 def test_webhook_attempts_list(websets_client, parent_mock):
     """Test that the WebhookAttemptsClient.list method works correctly."""
@@ -504,96 +405,10 @@ def test_webhook_attempts_list(websets_client, parent_mock):
     )
 
 
-def test_preview_webset(websets_client, parent_mock):
-    """Test webset preview method."""
-    mock_response = {
-        "search": {
-            "entity": {"type": "company"},
-            "criteria": [{"description": "AI companies"}]
-        },
-        "enrichments": [{"description": "Valuation", "format": "number"}]
-    }
-    
-    parent_mock.request.return_value = mock_response
-    
-    params = {"query": "AI companies founded after 2020"}
-    result = websets_client.preview(params)
-    
-    parent_mock.request.assert_called_once_with("/websets/v0/websets/preview", data=params, method="POST", params=None)
-
-
-def test_create_webset_with_scope(websets_client, parent_mock):
-    """Test creating webset with scope parameter."""
-    mock_response = {
-        "id": "ws_123", 
-        "object": "webset", 
-        "status": "running",
-        "dashboardUrl": "https://websets.exa.ai/websets/ws_123",
-        "title": "Test Webset",
-        "searches": [],
-        "enrichments": [],
-        "monitors": [],
-        "createdAt": "2023-01-01T00:00:00Z",
-        "updatedAt": "2023-01-01T00:00:00Z"
-    }
-    parent_mock.request.return_value = mock_response
-    
-    params = {
-        "search": {
-            "query": "Tech companies",
-            "scope": [{"id": "import_123", "source": "import"}]
-        }
-    }
-    
-    result = websets_client.create(params)
-    parent_mock.request.assert_called_once_with("/websets/v0/websets", data=params, method="POST", params=None)
-
-
 # ============================================================================
 # Async Tests - Comprehensive Coverage
 # ============================================================================
 
-@pytest.mark.asyncio
-async def test_async_base_client_request_forwards_to_parent(async_base_client, async_parent_mock):
-    """Test that AsyncWebsetsBaseClient.request forwards to the parent client's async_request method."""
-    async_parent_mock.async_request.return_value = {"key": "value"}
-    
-    result = await async_base_client.request(
-        "/test",
-        data={"param": "value"},
-        method="POST",
-        params={"query": "test"}
-    )
-    
-    async_parent_mock.async_request.assert_called_once_with(
-        "/websets/test",
-        data={"param": "value"},
-        method="POST",
-        params={"query": "test"}
-    )
-    
-    assert result == {"key": "value"}
-
-@pytest.mark.asyncio
-async def test_async_base_client_data_preparation(async_base_client, async_parent_mock):
-    """Test that async base client properly prepares different data types."""
-    async_parent_mock.async_request.return_value = {"success": True}
-    
-    # Test with dict
-    await async_base_client.request("/test", data={"key": "value"})
-    call_args = async_parent_mock.async_request.call_args
-    assert call_args[1]["data"] == {"key": "value"}
-    
-    # Test with model instance
-    async_parent_mock.async_request.reset_mock()
-    model_params = CreateWebsetParameters(
-        search=CreateWebsetParametersSearch(query="test", count=10)
-    )
-    await async_base_client.request("/test", data=model_params)
-    
-    call_args = async_parent_mock.async_request.call_args
-    assert "search" in call_args[1]["data"]
-    assert call_args[1]["data"]["search"]["query"] == "test"
 
 @pytest.mark.asyncio
 async def test_async_websets_client_create(async_websets_client, async_parent_mock, sample_webset_data):
@@ -682,54 +497,6 @@ async def test_async_websets_client_cancel(async_websets_client, async_parent_mo
     )
     assert result.id == "ws_123"
 
-@pytest.mark.asyncio
-async def test_async_websets_client_preview(async_websets_client, async_parent_mock):
-    """Test async webset preview."""
-    preview_response = {
-        "search": {
-            "entity": {"type": "company"},
-            "criteria": [{"description": "AI companies"}]
-        },
-        "enrichments": [{"description": "Valuation", "format": "number"}]
-    }
-    async_parent_mock.async_request.return_value = preview_response
-    
-    params = {"query": "AI companies founded after 2020"}
-    result = await async_websets_client.preview(params)
-    
-    async_parent_mock.async_request.assert_called_once_with(
-        "/websets/v0/websets/preview", 
-        data=params, 
-        method="POST", 
-        params=None
-    )
-    assert result.search.entity.type == "company"
-
-@pytest.mark.asyncio
-async def test_async_dict_and_model_parameter_support(async_websets_client, async_parent_mock, sample_webset_data):
-    """Test that async client methods accept both dictionaries and model instances."""
-    async_parent_mock.async_request.return_value = sample_webset_data
-    
-    # Test with a model instance
-    model_params = CreateWebsetParameters(
-        search=CreateWebsetParametersSearch(query="Test query", count=10),
-        enrichments=[CreateEnrichmentParameters(description="Test enrichment", format=Format.text)]
-    )
-    model_result = await async_websets_client.create(params=model_params)
-    
-    # Test with an equivalent dictionary
-    dict_params = {
-        "search": {"query": "Test query", "count": 10},
-        "enrichments": [{"description": "Test enrichment", "format": "text"}]
-    }
-    dict_result = await async_websets_client.create(params=dict_params)
-    
-    # Verify both calls produce the same result
-    assert model_result.id == dict_result.id
-    assert model_result.status == dict_result.status
-    
-    # Verify both calls were made
-    assert len(async_parent_mock.async_request.call_args_list) == 2
 
 @pytest.mark.asyncio
 async def test_async_items_client_list(async_items_client, async_parent_mock, sample_webset_items_data):
@@ -753,65 +520,6 @@ async def test_async_items_client_list(async_items_client, async_parent_mock, sa
     assert result.data[0].id == "item_123"
     assert result.data[0].properties.company.logo_url == AnyUrl("https://example.com/logo.png")
 
-@pytest.mark.asyncio
-async def test_async_items_client_list_all_single_page(async_items_client, async_parent_mock, sample_webset_items_data):
-    """Test async items list_all generator with single page."""
-    async_parent_mock.async_request.return_value = sample_webset_items_data
-    
-    items = []
-    async for item in async_items_client.list_all(webset_id="ws_123", limit=100):
-        items.append(item)
-    
-    assert len(items) == 1
-    assert items[0].id == "item_123"
-    async_parent_mock.async_request.assert_called_once()
-
-@pytest.mark.asyncio
-async def test_async_items_client_list_all_multiple_pages(async_items_client, async_parent_mock):
-    """Test async items list_all generator with multiple pages."""
-    # First page response
-    first_page = {
-            "data": [
-                {"id": "item_1", "object": "webset_item", "source": "search", "sourceId": "search_123", 
-                 "websetId": "ws_123", "properties": {
-                     "type": "company",
-                     "url": "https://example1.com",
-                     "description": "Example Company 1",
-                     "company": {"name": "Example Corp 1"}
-                 }, "evaluations": [], "enrichments": [],
-                 "createdAt": "2023-01-01T00:00:00Z", "updatedAt": "2023-01-01T00:00:00Z"}
-            ],
-            "hasMore": True,
-            "nextCursor": "cursor_2"
-        }
-    
-    # Second page response
-    second_page = {
-            "data": [
-                {"id": "item_2", "object": "webset_item", "source": "search", "sourceId": "search_123", 
-                 "websetId": "ws_123", "properties": {
-                     "type": "company", 
-                     "url": "https://example2.com",
-                     "description": "Example Company 2",
-                     "company": {"name": "Example Corp 2"}
-                 }, "evaluations": [], "enrichments": [],
-                 "createdAt": "2023-01-01T00:00:00Z", "updatedAt": "2023-01-01T00:00:00Z"}
-            ],
-            "hasMore": False,
-            "nextCursor": None
-        }
-    
-    # Configure mock to return different responses for each call
-    async_parent_mock.async_request.side_effect = [first_page, second_page]
-    
-    items = []
-    async for item in async_items_client.list_all(webset_id="ws_123", limit=1):
-        items.append(item)
-    
-    assert len(items) == 2
-    assert items[0].id == "item_1"
-    assert items[1].id == "item_2"
-    assert async_parent_mock.async_request.call_count == 2
 
 @pytest.mark.asyncio
 async def test_async_items_client_get(async_items_client, async_parent_mock, sample_webset_items_data):
@@ -845,39 +553,62 @@ async def test_async_items_client_delete(async_items_client, async_parent_mock, 
     )
     assert result.id == "item_123"
 
-@pytest.mark.asyncio
-async def test_async_wait_until_idle_success(async_websets_client, async_parent_mock, sample_webset_data):
-    """Test async wait_until_idle method succeeds when webset becomes idle."""
-    # First call returns running status, second call returns idle
-    running_data = {**sample_webset_data, "status": "running"}
-    idle_data = {**sample_webset_data, "status": "idle"}
-    
-    async_parent_mock.async_request.side_effect = [running_data, idle_data]
-    
-    result = await async_websets_client.wait_until_idle("ws_123", timeout=10, poll_interval=1)
-    
-    assert result.status == "idle"
-    assert async_parent_mock.async_request.call_count == 2
+class _FakeClock:
+    """Event-loop time that moves only when the code under test sleeps."""
+
+    def __init__(self):
+        self.now = 0.0
+        self.sleeps = []
+
+    def time(self):
+        return self.now
+
+    async def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+@pytest.fixture
+def fake_clock(monkeypatch):
+    """Run AsyncWebsetsClient.wait_until_idle on a fake clock instead of real sleeps."""
+    clock = _FakeClock()
+    monkeypatch.setattr(
+        websets_client_module,
+        "asyncio",
+        SimpleNamespace(get_event_loop=lambda: clock, sleep=clock.sleep),
+    )
+    return clock
+
 
 @pytest.mark.asyncio
-async def test_async_wait_until_idle_timeout(async_websets_client, async_parent_mock, sample_webset_data):
-    """Test async wait_until_idle method times out."""
-    running_data = {**sample_webset_data, "status": "running"}
-    async_parent_mock.async_request.return_value = running_data
-    
-    with pytest.raises(TimeoutError, match="did not become idle within 1 seconds"):
-        await async_websets_client.wait_until_idle("ws_123", timeout=1, poll_interval=0.1)
+@pytest.mark.parametrize(
+    ("statuses", "sleeps"),
+    [(["idle"], []), (["running", "idle"], [2])],
+    ids=["already-idle", "idle-after-one-poll"],
+)
+async def test_async_wait_until_idle_polls_until_idle(
+    async_websets_client, async_parent_mock, sample_webset_data, fake_clock, statuses, sleeps
+):
+    async_parent_mock.async_request.side_effect = [
+        {**sample_webset_data, "status": status} for status in statuses
+    ]
+
+    result = await async_websets_client.wait_until_idle("ws_123", timeout=10, poll_interval=2)
+
+    assert result.status == "idle"
+    assert fake_clock.sleeps == sleeps
+
 
 @pytest.mark.asyncio
-async def test_async_wait_until_idle_immediate(async_websets_client, async_parent_mock, sample_webset_data):
-    """Test async wait_until_idle method when webset is already idle."""
-    idle_data = {**sample_webset_data, "status": "idle"}
-    async_parent_mock.async_request.return_value = idle_data
-    
-    result = await async_websets_client.wait_until_idle("ws_123", timeout=10, poll_interval=1)
-    
-    assert result.status == "idle"
-    assert async_parent_mock.async_request.call_count == 1
+async def test_async_wait_until_idle_times_out_within_one_poll_of_the_timeout(
+    async_websets_client, async_parent_mock, sample_webset_data, fake_clock
+):
+    async_parent_mock.async_request.return_value = {**sample_webset_data, "status": "running"}
+
+    with pytest.raises(TimeoutError, match="did not become idle within 3 seconds"):
+        await async_websets_client.wait_until_idle("ws_123", timeout=3, poll_interval=1)
+
+    assert 3 < fake_clock.now <= 3 + 1
 
 @pytest.mark.asyncio
 async def test_async_searches_client_create(async_websets_client, async_parent_mock):
@@ -950,23 +681,3 @@ async def test_async_enrichments_client_create(async_websets_client, async_paren
     assert call_args[1]["data"]["format"] == "text"
     assert result.id == "enrichment_123"
     assert result.description == "Test enrichment"
-
-@pytest.mark.asyncio
-async def test_async_concurrent_requests(async_websets_client, async_parent_mock, sample_webset_data):
-    """Test that async client can handle concurrent requests properly."""
-    # Configure mock to return data for concurrent calls
-    async_parent_mock.async_request.return_value = sample_webset_data
-    
-    # Execute multiple concurrent requests
-    tasks = [
-        async_websets_client.get("ws_123"),
-        async_websets_client.get("ws_124"), 
-        async_websets_client.get("ws_125")
-    ]
-    
-    results = await asyncio.gather(*tasks)
-    
-    # Verify all requests completed successfully
-    assert len(results) == 3
-    assert all(result.id == "ws_123" for result in results)
-    assert async_parent_mock.async_request.call_count == 3

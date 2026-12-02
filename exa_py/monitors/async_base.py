@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Dict, Optional, Union
 from typing_extensions import Unpack
-from ..request_options import ExtraRequestOptions, given_request_options
+from ..request_options import ExtraRequestOptions, given_request_options, _pagination_params
 
 if TYPE_CHECKING:
     from exa_py.api import AsyncExa
@@ -37,9 +37,4 @@ class SearchMonitorsAsyncBaseClient:
         cursor: Optional[str] = None,
         limit: Optional[int] = None,
     ) -> Dict[str, str]:
-        params: Dict[str, str] = {}
-        if cursor is not None:
-            params["cursor"] = cursor
-        if limit is not None:
-            params["limit"] = str(limit)
-        return params
+        return _pagination_params(cursor, limit)

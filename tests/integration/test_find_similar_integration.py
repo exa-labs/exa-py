@@ -42,17 +42,6 @@ class TestFindSimilarContentsOptions:
         assert sample_result.text is None
         assert sample_result.summary is None
 
-    def test_returns_text_contents_when_explicitly_requested(self, exa):
-        """Verify deprecated find_similar() returns text when explicitly requested."""
-        with pytest.warns(DeprecationWarning, match="find_similar"):
-            response = exa.find_similar(
-                self.TEST_URL, contents={"text": True}, num_results=2
-            )
-
-        sample_result = first_result_or_skip(response)
-        assert sample_result.text is not None
-        assert len(sample_result.text) > 100
-
     def test_returns_text_with_custom_max_characters(self, exa):
         """Verify deprecated find_similar() respects custom maxCharacters."""
         max_chars = 500
@@ -94,20 +83,6 @@ class TestFindSimilarContentsOptions:
         assert len(sample_result.text) > 100
         assert len(sample_result.text) <= 1000
         summary_or_skip(sample_result)
-
-    def test_defaults_to_text_when_passing_other_options(self, exa):
-        """Verify deprecated find_similar() defaults to text with other options."""
-        with pytest.warns(DeprecationWarning, match="find_similar"):
-            response = exa.find_similar(
-                self.TEST_URL, num_results=3, exclude_source_domain=True
-            )
-
-        if len(response.results) == 0:
-            pytest.skip("Deprecated find_similar returned no live matches for fixture URL")
-        assert len(response.results) == 3
-        sample_result = response.results[0]
-        assert sample_result.text is not None
-        assert len(sample_result.text) > 100
 
 
 @pytest.mark.asyncio

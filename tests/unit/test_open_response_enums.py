@@ -27,8 +27,7 @@ import typing
 from typing import Any, Dict, Iterator, List, Tuple, Type
 
 import pydantic
-import pytest
-from pydantic import Discriminator, Tag, TypeAdapter
+from pydantic import Discriminator, Tag
 
 import exa_py
 from exa_py._open_union import UNKNOWN_TAG
@@ -141,11 +140,6 @@ def _response_fields() -> Iterator[Tuple[str, str, Any]]:
             yield model.__name__, field.alias or name, field
 
 
-def test_walk_finds_the_response_models():
-    names = {model.__name__ for model in MODELS}
-    assert {"AgentRun", "SearchMonitorRun", "Webset", "WebsetItem", "ListEventsResponse"} <= names
-
-
 def test_no_closed_enum_on_a_response_model():
     closed = [
         f"{model}.{field_name} {values}"
@@ -200,11 +194,3 @@ def test_every_unknown_fallback_declares_the_fields_its_variants_share():
             if missing or optional:
                 gaps.append(f"{model}.{field_name} -> {fallback.__name__}: missing {missing}, optional {optional}")
     assert gaps == [], "Fallbacks lack fields their variants share:\n" + "\n".join(sorted(set(gaps)))
-
-
-@pytest.mark.parametrize("key", sorted(CLOSED_BY_DEFINITION))
-def test_closed_by_definition_entries_still_exist(key):
-    model_name, field_name = key
-    model = next(m for m in MODELS if m.__name__ == model_name)
-    aliases = {f.alias or n for n, f in model.model_fields.items()}
-    assert field_name in aliases

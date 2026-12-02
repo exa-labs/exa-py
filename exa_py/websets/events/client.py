@@ -82,10 +82,11 @@ class EventsClient(WebsetsBaseClient):
         response = self.request(f"/v0/events/{id}", method="GET", **extra)
         return _EVENT_ADAPTER.validate_python(response)
 
-    def list_all(self, *, limit: Optional[int] = None, types: Optional[List[EventType]] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[Event]:
+    def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, types: Optional[List[EventType]] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[Event]:
         """Iterate through all Events, handling pagination automatically.
 
         Args:
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page.
             types (List[EventType], optional): The types of events to filter by.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
@@ -104,12 +105,14 @@ class EventsClient(WebsetsBaseClient):
         yield from paginate(
             lambda cursor, extra: self.list(cursor=cursor, limit=limit, types=types, **extra),
             extra,
+            cursor,
         )
 
-    def get_all(self, *, limit: Optional[int] = None, types: Optional[List[EventType]] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Event]:
+    def get_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, types: Optional[List[EventType]] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Event]:
         """Collect all Events into a list.
 
         Args:
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page.
             types (List[EventType], optional): The types of events to filter by.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
@@ -124,7 +127,7 @@ class EventsClient(WebsetsBaseClient):
             exa = Exa(os.environ["EXA_API_KEY"])
             events = exa.websets.events.get_all(types=["webset.item.created"])
         """
-        return list(self.list_all(limit=limit, types=types, **extra))
+        return list(self.list_all(limit=limit, types=types, cursor=cursor, **extra))
 
 
 class AsyncEventsClient(WebsetsAsyncBaseClient):
@@ -171,10 +174,11 @@ class AsyncEventsClient(WebsetsAsyncBaseClient):
         response = await self.request(f"/v0/events/{id}", method="GET", **extra)
         return _EVENT_ADAPTER.validate_python(response)
 
-    async def list_all(self, *, limit: Optional[int] = None, types: Optional[List[EventType]] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[Event]:
+    async def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, types: Optional[List[EventType]] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[Event]:
         """Iterate through all Events, handling pagination automatically.
 
         Args:
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page.
             types (List[EventType], optional): The types of events to filter by.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
@@ -193,13 +197,15 @@ class AsyncEventsClient(WebsetsAsyncBaseClient):
         async for event in apaginate(
             lambda cursor, extra: self.list(cursor=cursor, limit=limit, types=types, **extra),
             extra,
+            cursor,
         ):
             yield event
 
-    async def get_all(self, *, limit: Optional[int] = None, types: Optional[List[EventType]] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Event]:
+    async def get_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, types: Optional[List[EventType]] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Event]:
         """Collect all Events into a list.
 
         Args:
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page.
             types (List[EventType], optional): The types of events to filter by.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
@@ -214,4 +220,4 @@ class AsyncEventsClient(WebsetsAsyncBaseClient):
             exa = AsyncExa(os.environ["EXA_API_KEY"])
             events = await exa.websets.events.get_all(types=["webset.item.created"])
         """
-        return [event async for event in self.list_all(limit=limit, types=types, **extra)]
+        return [event async for event in self.list_all(limit=limit, types=types, cursor=cursor, **extra)]

@@ -103,7 +103,7 @@ class WebsetsClient(WebsetsBaseClient):
         
         Args:
             cursor (str, optional): The cursor to paginate through the results.
-            limit (int, optional): The number of results to return (max 200).
+            limit (int, optional): The number of results to return (1-100, default 25).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
         
         Returns:
@@ -153,11 +153,12 @@ class WebsetsClient(WebsetsBaseClient):
         response = self.request(f"/v0/websets/{id}/cancel", method="POST", **extra)
         return Webset.model_validate(response)
 
-    def list_all(self, *, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[Webset]:
+    def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[Webset]:
         """Iterate through all Websets, handling pagination automatically.
         
         Args:
-            limit (int, optional): The number of results to return per page (max 200).
+            cursor (str, optional): Cursor of the page to start from.
+            limit (int, optional): The number of results to return per page (1-100, default 25).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
             
         Yields:
@@ -166,19 +167,21 @@ class WebsetsClient(WebsetsBaseClient):
         yield from paginate(
             lambda cursor, extra: self.list(cursor=cursor, limit=limit, **extra),
             extra,
+            cursor,
         )
 
-    def get_all(self, *, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Webset]:
+    def get_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Webset]:
         """Collect all Websets into a list.
         
         Args:
-            limit (int, optional): The number of results to return per page (max 200).
+            cursor (str, optional): Cursor of the page to start from.
+            limit (int, optional): The number of results to return per page (1-100, default 25).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
             
         Returns:
             List[Webset]: All websets.
         """
-        return list(self.list_all(limit=limit, **extra))
+        return list(self.list_all(limit=limit, cursor=cursor, **extra))
 
     def wait_until_idle(
         self, 
@@ -295,7 +298,7 @@ class AsyncWebsetsClient(WebsetsAsyncBaseClient):
         
         Args:
             cursor (str, optional): The cursor to paginate through the results.
-            limit (int, optional): The number of results to return (max 200).
+            limit (int, optional): The number of results to return (1-100, default 25).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
         
         Returns:
@@ -345,11 +348,12 @@ class AsyncWebsetsClient(WebsetsAsyncBaseClient):
         response = await self.request(f"/v0/websets/{id}/cancel", method="POST", **extra)
         return Webset.model_validate(response)
 
-    async def list_all(self, *, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[Webset]:
+    async def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[Webset]:
         """Iterate through all Websets, handling pagination automatically.
         
         Args:
-            limit (int, optional): The number of results to return per page (max 200).
+            cursor (str, optional): Cursor of the page to start from.
+            limit (int, optional): The number of results to return per page (1-100, default 25).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
             
         Yields:
@@ -358,20 +362,22 @@ class AsyncWebsetsClient(WebsetsAsyncBaseClient):
         async for webset in apaginate(
             lambda cursor, extra: self.list(cursor=cursor, limit=limit, **extra),
             extra,
+            cursor,
         ):
             yield webset
 
-    async def get_all(self, *, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Webset]:
+    async def get_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Webset]:
         """Collect all Websets into a list.
         
         Args:
-            limit (int, optional): The number of results to return per page (max 200).
+            cursor (str, optional): Cursor of the page to start from.
+            limit (int, optional): The number of results to return per page (1-100, default 25).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
             
         Returns:
             List[Webset]: All websets.
         """
-        return [webset async for webset in self.list_all(limit=limit, **extra)]
+        return [webset async for webset in self.list_all(limit=limit, cursor=cursor, **extra)]
 
     async def wait_until_idle(
         self, 

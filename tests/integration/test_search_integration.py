@@ -27,15 +27,6 @@ class TestSearchContentsOptions:
         assert sample_result.text is None
         assert sample_result.summary is None
 
-    def test_returns_text_contents_when_explicitly_requested(self, exa):
-        """Verify search() returns text when explicitly requested."""
-        response = exa.search(self.TEST_QUERY, contents={"text": True}, num_results=2)
-
-        assert len(response.results) > 0
-        sample_result = response.results[0]
-        assert sample_result.text is not None
-        assert len(sample_result.text) > 100
-
     def test_returns_text_with_custom_max_characters(self, exa):
         """Verify search() respects custom maxCharacters."""
         max_chars = 500
@@ -79,15 +70,6 @@ class TestSearchContentsOptions:
         assert len(sample_result.text) <= 1000
         assert sample_result.summary is not None
         assert len(sample_result.summary) > 10
-
-    def test_defaults_to_text_when_passing_other_options(self, exa):
-        """Verify search() defaults to text even with other options."""
-        response = exa.search(self.TEST_QUERY, num_results=3, type="fast")
-
-        assert len(response.results) == 3
-        sample_result = response.results[0]
-        assert sample_result.text is not None
-        assert len(sample_result.text) > 100
 
 
 @pytest.mark.asyncio

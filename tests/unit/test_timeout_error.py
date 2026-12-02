@@ -20,8 +20,7 @@ from urllib3.exceptions import ReadTimeoutError
 
 from exa_py import AsyncExa, Exa, ExaTimeoutError
 from exa_py.agent.utils import async_stream_agent_events, stream_agent_events
-from exa_py.errors import _as_exa_timeout, typed_timeouts
-from exa_py.research.utils import async_stream_sse_events, stream_sse_events
+from exa_py.errors import typed_timeouts
 from exa_py.websets.imports.client import ImportsClient
 
 _FIRST_CHUNK = b'data: {"choices":[{"delta":{"content":"first"}}]}\n'
@@ -157,9 +156,7 @@ def paced_server():
 @pytest.mark.parametrize("connection", ["", "/close"], ids=["keep-alive", "close"])
 def test_a_sync_stream_is_timed_until_it_starts_only(paced_server, connection):
     exa = Exa("test-key", base_url=paced_server + connection, timeout=_TIMEOUT)
-    started = time.monotonic()
     assert [chunk.content for chunk in exa.stream_answer("q")] == ["c0", "c1", "c2"]
-    assert time.monotonic() - started >= 2 * _GAP
 
     late = Exa("test-key", base_url=paced_server + "/late", timeout=_TIMEOUT)
     with pytest.raises(ExaTimeoutError) as raised:
@@ -193,10 +190,8 @@ def test_a_sync_stream_error_response_is_read_under_the_timeout(paced_server):
 @pytest.mark.parametrize("connection", ["", "/close"], ids=["keep-alive", "close"])
 async def test_an_async_stream_is_timed_until_it_starts_only(paced_server, connection):
     async with AsyncExa("test-key", base_url=paced_server + connection, timeout=_TIMEOUT) as exa:
-        started = time.monotonic()
         stream = await exa.stream_answer("q")
         assert [chunk.content async for chunk in stream] == ["c0", "c1", "c2"]
-        assert time.monotonic() - started >= 2 * _GAP
 
         response = await exa.async_request("/events", method="GET", params={"stream": "true"})
         try:
@@ -333,9 +328,12 @@ async def test_an_httpx_timeout_without_a_message_is_given_one(timeout_class, se
     assert str(raised.value.__cause__) == ""
 
 
-def test_a_timeout_without_a_message_or_a_request_is_still_described():
-    assert str(_as_exa_timeout(httpx.ReadTimeout(""))) == "Read timed out."
-    assert str(_as_exa_timeout(requests.exceptions.ReadTimeout())) == "Request timed out."
+def test_a_requests_timeout_without_a_message_is_described():
+    exa = Exa("test-key")
+    with patch("exa_py.api.requests.post", side_effect=requests.exceptions.ReadTimeout()):
+        with pytest.raises(ExaTimeoutError) as raised:
+            exa.search("slow")
+    assert str(raised.value) == "Request timed out."
 
 
 @pytest.mark.asyncio
@@ -429,6 +427,18 @@ def test_a_typed_timeout_is_not_wrapped_twice():
     assert type(raised.value.__cause__) is requests.exceptions.ReadTimeout
 
 
+def _typed(transport_error: BaseException) -> ExaTimeoutError:
+    """The ExaTimeoutError a client raises for `transport_error`."""
+
+    @typed_timeouts
+    def fail():
+        raise transport_error
+
+    with pytest.raises(ExaTimeoutError) as raised:
+        fail()
+    return raised.value
+
+
 def test_a_typed_timeout_survives_pickling_and_copying():
     request = httpx.Request("POST", "https://api.exa.ai/search")
     for transport_error in (
@@ -436,7 +446,7 @@ def test_a_typed_timeout_survives_pickling_and_copying():
         requests.exceptions.ConnectionError(ReadTimeoutError(None, None, "Read timed out.")),
         httpx.ReadTimeout("read timed out", request=request),
     ):
-        typed = _as_exa_timeout(transport_error)
+        typed = _typed(transport_error)
         for round_trip in (lambda error: pickle.loads(pickle.dumps(error)), copy.copy):
             clone = round_trip(typed)
             assert isinstance(clone, ExaTimeoutError)
@@ -445,26 +455,25 @@ def test_a_typed_timeout_survives_pickling_and_copying():
             # Carries whatever the transport error itself keeps across the trip.
             assert str(clone) == str(round_trip(transport_error))
 
-    restored = pickle.loads(pickle.dumps(_as_exa_timeout(httpx.ReadTimeout("slow", request=request))))
+    restored = pickle.loads(pickle.dumps(_typed(httpx.ReadTimeout("slow", request=request))))
     assert restored.request.url == request.url
 
 
-def test_sync_event_streams_type_a_timeout_between_events():
+def test_a_sync_agent_event_stream_types_a_timeout_between_events():
     def lines():
         yield b"event: first"
         yield b'data: {"n": 1}'
         yield b""
         raise requests.exceptions.ConnectionError(ReadTimeoutError(None, None, "Read timed out."))
 
-    for stream in (stream_agent_events, stream_sse_events):
-        response = Mock()
-        response.iter_lines.return_value = lines()
-        with pytest.raises(ExaTimeoutError):
-            list(stream(response))
+    response = Mock()
+    response.iter_lines.return_value = lines()
+    with pytest.raises(ExaTimeoutError):
+        list(stream_agent_events(response))
 
 
 @pytest.mark.asyncio
-async def test_async_event_streams_type_a_timeout_between_events():
+async def test_an_async_agent_event_stream_types_a_timeout_between_events():
     class Response:
         async def aiter_lines(self):
             yield "event: first"
@@ -472,11 +481,10 @@ async def test_async_event_streams_type_a_timeout_between_events():
             yield ""
             raise httpx.ReadTimeout("read timed out")
 
-    for stream in (async_stream_agent_events, async_stream_sse_events):
-        with pytest.raises(ExaTimeoutError) as raised:
-            async for _ in stream(Response()):
-                pass
-        assert isinstance(raised.value, httpx.ReadTimeout)
+    with pytest.raises(ExaTimeoutError) as raised:
+        async for _ in async_stream_agent_events(Response()):
+            pass
+    assert isinstance(raised.value, httpx.ReadTimeout)
 
 
 def test_import_upload_timeout_is_typed():

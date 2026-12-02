@@ -66,11 +66,12 @@ class AsyncSearchMonitorRunsClient(SearchMonitorsAsyncBaseClient):
         )
         return SearchMonitorRun.model_validate(response)
 
-    async def list_all(self, monitor_id: str, *, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[SearchMonitorRun]:
+    async def list_all(self, monitor_id: str, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[SearchMonitorRun]:
         """Iterate through all runs for a Search Monitor, handling pagination automatically.
 
         Args:
             monitor_id: The ID of the Search Monitor.
+            cursor: Cursor of the page to start from.
             limit: Maximum number of results to return per page.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
@@ -80,21 +81,23 @@ class AsyncSearchMonitorRunsClient(SearchMonitorsAsyncBaseClient):
         async for run in apaginate(
             lambda cursor, extra: self.list(monitor_id, cursor=cursor, limit=limit, **extra),
             extra,
+            cursor,
         ):
             yield run
 
-    async def get_all(self, monitor_id: str, *, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> List[SearchMonitorRun]:
+    async def get_all(self, monitor_id: str, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> List[SearchMonitorRun]:
         """Collect all runs for a Search Monitor into a list.
 
         Args:
             monitor_id: The ID of the Search Monitor.
+            cursor: Cursor of the page to start from.
             limit: Maximum number of results to return per page.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
         Returns:
             List of all Search Monitor runs.
         """
-        return [run async for run in self.list_all(monitor_id, limit=limit, **extra)]
+        return [run async for run in self.list_all(monitor_id, limit=limit, cursor=cursor, **extra)]
 
 
 class AsyncSearchMonitorsClient(SearchMonitorsAsyncBaseClient):
@@ -195,11 +198,12 @@ class AsyncSearchMonitorsClient(SearchMonitorsAsyncBaseClient):
         response = await self.request(f"/{monitor_id}", method="DELETE", **extra)
         return SearchMonitor.model_validate(response)
 
-    async def list_all(self, *, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[SearchMonitor]:
+    async def list_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[SearchMonitor]:
         """Iterate through all Search Monitors, handling pagination automatically.
 
         Args:
             status: Filter by monitor status.
+            cursor: Cursor of the page to start from.
             limit: Maximum number of results to return per page.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
@@ -209,21 +213,23 @@ class AsyncSearchMonitorsClient(SearchMonitorsAsyncBaseClient):
         async for monitor in apaginate(
             lambda cursor, extra: self.list(status=status, cursor=cursor, limit=limit, **extra),
             extra,
+            cursor,
         ):
             yield monitor
 
-    async def get_all(self, *, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> List[SearchMonitor]:
+    async def get_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> List[SearchMonitor]:
         """Collect all Search Monitors into a list.
 
         Args:
             status: Filter by monitor status.
+            cursor: Cursor of the page to start from.
             limit: Maximum number of results to return per page.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
         Returns:
             List of all Search Monitors.
         """
-        return [monitor async for monitor in self.list_all(status=status, limit=limit, **extra)]
+        return [monitor async for monitor in self.list_all(status=status, limit=limit, cursor=cursor, **extra)]
 
     async def trigger(self, monitor_id: str, **extra: Unpack[ExtraRequestOptions]) -> TriggerSearchMonitorResponse:
         """Trigger a Search Monitor run immediately.

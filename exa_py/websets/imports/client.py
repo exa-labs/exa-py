@@ -219,10 +219,11 @@ class ImportsClient(WebsetsBaseClient):
                 
             time.sleep(poll_interval)
 
-    def list_all(self, *, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[Import]:
+    def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[Import]:
         """Iterate through all Imports, handling pagination automatically.
 
         Args:
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page (1-200, default 25).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
@@ -240,12 +241,14 @@ class ImportsClient(WebsetsBaseClient):
         yield from paginate(
             lambda cursor, extra: self.list(cursor=cursor, limit=limit, **extra),
             extra,
+            cursor,
         )
 
-    def get_all(self, *, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Import]:
+    def get_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Import]:
         """Collect all Imports into a list.
 
         Args:
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page (1-200, default 25).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
@@ -259,7 +262,7 @@ class ImportsClient(WebsetsBaseClient):
             exa = Exa(os.environ["EXA_API_KEY"])
             imports = exa.websets.imports.get_all()
         """
-        return list(self.list_all(limit=limit, **extra))
+        return list(self.list_all(limit=limit, cursor=cursor, **extra))
 
 
 class AsyncImportsClient(WebsetsAsyncBaseClient):
@@ -424,10 +427,11 @@ class AsyncImportsClient(WebsetsAsyncBaseClient):
                 
             await asyncio.sleep(poll_interval)
 
-    async def list_all(self, *, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[Import]:
+    async def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[Import]:
         """Iterate through all Imports, handling pagination automatically.
 
         Args:
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page (1-200, default 25).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
@@ -445,13 +449,15 @@ class AsyncImportsClient(WebsetsAsyncBaseClient):
         async for import_obj in apaginate(
             lambda cursor, extra: self.list(cursor=cursor, limit=limit, **extra),
             extra,
+            cursor,
         ):
             yield import_obj
 
-    async def get_all(self, *, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Import]:
+    async def get_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> List[Import]:
         """Collect all Imports into a list.
 
         Args:
+            cursor (str, optional): Cursor of the page to start from.
             limit (int, optional): The number of results to return per page (1-200, default 25).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
@@ -465,4 +471,4 @@ class AsyncImportsClient(WebsetsAsyncBaseClient):
             exa = AsyncExa(os.environ["EXA_API_KEY"])
             imports = await exa.websets.imports.get_all()
         """
-        return [import_obj async for import_obj in self.list_all(limit=limit, **extra)]
+        return [import_obj async for import_obj in self.list_all(limit=limit, cursor=cursor, **extra)]

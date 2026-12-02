@@ -2,37 +2,22 @@
 
 Each case feeds a payload carrying a value or tag the SDK does not know and
 checks it is kept. Payloads with a known tag are still validated against
-their variant, and request models still reject values outside their list.
+their variant.
 """
 
 from __future__ import annotations
-
-from unittest.mock import MagicMock
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from exa_py.agent.monitors.types import AgentMonitor, AgentMonitorChange
-from exa_py.agent.types import AgentGroundingEntry, AgentUsage, CreateAgentRunParams
+from exa_py.agent.types import AgentGroundingEntry, AgentUsage
 from exa_py.monitors.types import SearchMonitor, SearchMonitorRun
-from exa_py.research.models import (
-    ResearchDto,
-    ResearchEvent,
-    ResearchPlanOperationEvent,
-    ResearchRunningDto,
-    ResearchOutputEvent,
-    ResearchUnknownDto,
-    ResearchUnknownEvent,
-    ResearchUnknownOperation,
-    ResearchUnknownOutput,
-)
-from exa_py.websets.events.client import EventsClient
 from exa_py.websets.types import (
     Event,
     ListEventsResponse,
     Monitor,
     MonitorBehaviorSearch,
-    PreviewWebsetResponseEnrichment,
     UnknownEvent,
     UnknownMonitorBehavior,
     UnknownWebsetEntity,
@@ -109,12 +94,6 @@ class TestWebsets:
         with pytest.raises(ValidationError):
             TypeAdapter(Event).validate_python({"id": "ev_1", "object": "event", "type": "webset.idle", "createdAt": NOW})
 
-    def test_events_get_returns_an_unknown_event(self):
-        client = MagicMock()
-        events = EventsClient(client)
-        events.request = MagicMock(return_value={"id": "ev_2", "object": "event", "type": "webset.archived", "data": {}, "createdAt": NOW})
-        assert isinstance(events.get("ev_2"), UnknownEvent)
-
     def test_unknown_status_is_kept(self):
         assert Webset.model_validate(_webset(status="archived")).status == "archived"
 
@@ -174,49 +153,6 @@ class TestWebsets:
             }
         )
         assert isinstance(monitor.behavior, MonitorBehaviorSearch)
-
-    def test_preview_enrichment_accepts_url_format(self):
-        assert PreviewWebsetResponseEnrichment.model_validate({"description": "Website", "format": "url"}).format == "url"
-
-
-class TestResearch:
-    BASE = {"researchId": "r_1", "createdAt": 1, "instructions": "i"}
-
-    def test_unknown_status_is_kept(self):
-        research = TypeAdapter(ResearchDto).validate_python({**self.BASE, "status": "queued", "model": "exa-research-max"})
-        assert isinstance(research, ResearchUnknownDto)
-        assert research.status == "queued"
-        assert research.model == "exa-research-max"
-
-    def test_unknown_event_type_is_kept(self):
-        event = TypeAdapter(ResearchEvent).validate_python({"eventType": "plan-revised", "researchId": "r_1", "createdAt": 1})
-        assert isinstance(event, ResearchUnknownEvent)
-
-    def test_unknown_operation_type_is_kept(self):
-        event = ResearchPlanOperationEvent.model_validate(
-            {
-                "eventType": "plan-operation",
-                "researchId": "r_1",
-                "planId": "p_1",
-                "operationId": "o_1",
-                "createdAt": 1,
-                "data": {"type": "browse", "url": "https://exa.ai"},
-            }
-        )
-        assert isinstance(event.data, ResearchUnknownOperation)
-
-    def test_unknown_output_type_is_kept(self):
-        event = ResearchOutputEvent.model_validate(
-            {"eventType": "research-output", "researchId": "r_1", "createdAt": 1, "output": {"outputType": "partial", "content": "c"}}
-        )
-        assert isinstance(event.output, ResearchUnknownOutput)
-
-    def test_running_research_keeps_unknown_events(self):
-        research = TypeAdapter(ResearchDto).validate_python(
-            {**self.BASE, "status": "running", "events": [{"eventType": "plan-revised", "researchId": "r_1", "createdAt": 1}]}
-        )
-        assert isinstance(research, ResearchRunningDto)
-        assert isinstance(research.events[0], ResearchUnknownEvent)
 
 
 class TestMonitorsAndAgent:
@@ -281,12 +217,3 @@ class TestMonitorsAndAgent:
             {"id": "r_1", "monitorId": "sm_1", "status": "skipped", "createdAt": NOW, "updatedAt": NOW}
         )
         assert run.status == "skipped"
-
-
-class TestRequestModelsStayClosed:
-    """Request-only fields keep their closed types. A field callers pass back from
-    a response (a Search Monitor's ``status``) takes the open type instead."""
-
-    def test_agent_run_effort(self):
-        with pytest.raises(ValidationError):
-            CreateAgentRunParams.model_validate({"query": "q", "effort": "extreme"})

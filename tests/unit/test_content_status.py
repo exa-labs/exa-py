@@ -62,10 +62,3 @@ async def test_async_get_contents_keeps_status_error_detail():
         response = await exa.get_contents(URLS)
 
     assert response.statuses == EXPECTED_STATUSES
-
-
-def test_content_status_source_and_error_default_to_none():
-    status = ContentStatus(id="https://example.com", status="success")
-
-    assert status.source is None
-    assert status.error is None

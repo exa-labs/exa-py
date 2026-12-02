@@ -61,7 +61,7 @@ class AsyncAgentRunEventsClient(AsyncAgentBaseClient):
         Args:
             run_id: The ID of the Agent run.
             cursor: Pagination cursor from a previous response.
-            limit: Maximum number of events to return.
+            limit: Maximum number of events to return (1-100, default 20).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
         Returns:
@@ -231,7 +231,7 @@ class AsyncAgentRunsClient(AsyncAgentBaseClient):
 
         Args:
             cursor: Pagination cursor from a previous response.
-            limit: Maximum number of runs to return.
+            limit: Maximum number of runs to return (1-100, default 20).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
         Returns:
@@ -252,13 +252,15 @@ class AsyncAgentRunsClient(AsyncAgentBaseClient):
     async def list_all(
         self,
         *,
+        cursor: Optional[str] = None,
         limit: Optional[int] = None,
         **extra: Unpack[ExtraRequestOptions],
     ) -> AsyncGenerator[AgentRun, None]:
         """Iterate through all Agent runs, handling pagination automatically.
 
         Args:
-            limit: Maximum number of runs to return per page.
+            cursor: Cursor of the page to start from.
+            limit: Maximum number of runs to return per page (1-100, default 20).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
         Yields:
@@ -275,14 +277,16 @@ class AsyncAgentRunsClient(AsyncAgentBaseClient):
         async for run in apaginate(
             lambda cursor, extra: self.list(cursor=cursor, limit=limit, **extra),
             extra,
+            cursor,
         ):
             yield run
 
-    async def get_all(self, *, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> list[AgentRun]:
+    async def get_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> list[AgentRun]:
         """Collect all Agent runs into a list.
 
         Args:
-            limit: Maximum number of runs to return per page.
+            cursor: Cursor of the page to start from.
+            limit: Maximum number of runs to return per page (1-100, default 20).
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
         Returns:
@@ -296,7 +300,7 @@ class AsyncAgentRunsClient(AsyncAgentBaseClient):
             runs = await exa.agent.runs.get_all()
             print(len(runs))
         """
-        return [run async for run in self.list_all(limit=limit, **extra)]
+        return [run async for run in self.list_all(limit=limit, cursor=cursor, **extra)]
 
     async def cancel(self, run_id: str, **extra: Unpack[ExtraRequestOptions]) -> AgentRun:
         """Cancel a queued or running Agent run.
@@ -616,6 +620,7 @@ class AsyncAgentBetaRunsClient(AsyncAgentRunsClient):
     async def list_all(
         self,
         *,
+        cursor: Optional[str] = None,
         betas: Optional[Sequence[str]] = None,
         limit: Optional[int] = None,
         **extra: Unpack[ExtraRequestOptions],
@@ -623,14 +628,15 @@ class AsyncAgentBetaRunsClient(AsyncAgentRunsClient):
         async for run in apaginate(
             lambda cursor, extra: self.list(betas=betas, cursor=cursor, limit=limit, **extra),
             extra,
+            cursor,
         ):
             yield run
 
     async def get_all(
-        self, *, betas: Optional[Sequence[str]] = None, limit: Optional[int] = None,
+        self, *, cursor: Optional[str] = None, betas: Optional[Sequence[str]] = None, limit: Optional[int] = None,
         **extra: Unpack[ExtraRequestOptions],
     ) -> list[AgentRun]:
-        return [run async for run in self.list_all(betas=betas, limit=limit, **extra)]
+        return [run async for run in self.list_all(betas=betas, limit=limit, cursor=cursor, **extra)]
 
     async def cancel(
         self, run_id: str, *, betas: Optional[Sequence[str]] = None,

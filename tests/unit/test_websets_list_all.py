@@ -1,8 +1,7 @@
 """list_all / get_all on the Websets monitors, imports and events clients.
 
-Each helper follows the listing's cursor until ``hasMore`` is false, forwards its
-filters to every page, and drops a starting cursor given in ``extra_query`` after
-the first page.
+Each helper follows the listing's cursor until ``hasMore`` is false and forwards
+its filters to every page.
 """
 
 import asyncio
@@ -132,17 +131,6 @@ def test_list_all_follows_the_cursor_and_keeps_the_filters(
 
 
 @pytest.mark.parametrize("sync_cls, async_cls, path, make_item, filters, filter_params", CASES)
-def test_get_all_returns_every_page(sync_cls, async_cls, path, make_item, filters, filter_params):
-    parent = MagicMock()
-    parent.request.side_effect = _two_pages(make_item)
-
-    items = sync_cls(parent).get_all(**filters)
-
-    assert isinstance(items, list)
-    assert [item.id for item in items] == ["first", "second"]
-
-
-@pytest.mark.parametrize("sync_cls, async_cls, path, make_item, filters, filter_params", CASES)
 def test_async_list_all_and_get_all_follow_the_cursor(
     sync_cls, async_cls, path, make_item, filters, filter_params
 ):
@@ -163,17 +151,3 @@ def test_async_list_all_and_get_all_follow_the_cursor(
         {"limit": 1, **filter_params},
         {"cursor": "c2", "limit": 1, **filter_params},
     ]
-
-
-@pytest.mark.parametrize("sync_cls, async_cls, path, make_item, filters, filter_params", CASES)
-def test_a_cursor_in_extra_query_starts_the_listing_without_pinning_it(
-    sync_cls, async_cls, path, make_item, filters, filter_params
-):
-    parent = MagicMock()
-    parent.request.side_effect = _two_pages(make_item)
-
-    items = sync_cls(parent).get_all(extra_query={"cursor": "c1", "debug": "1"}, **filters)
-
-    assert [item.id for item in items] == ["first", "second"]
-    extra_queries = [call.kwargs.get("extra_query") for call in parent.request.call_args_list]
-    assert extra_queries == [{"cursor": "c1", "debug": "1"}, {"debug": "1"}]
