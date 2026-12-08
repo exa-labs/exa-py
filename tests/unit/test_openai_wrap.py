@@ -160,3 +160,44 @@ async def test_use_exa_auto_lets_the_model_choose_then_makes_it_answer(asynchron
     assert "tool_choice" not in api.requests[0]
     assert "parallel_tool_calls" not in api.requests[0]
     assert api.requests[1]["tool_choice"] == "none"
+
+
+def tool_call(call_id: str, name: str, **arguments: str) -> Dict[str, Any]:
+    """A function tool call as the OpenAI API sends it."""
+    return {"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}}
+
+
+@pytest.mark.parametrize("parallel", [{}, {"parallel_tool_calls": True}], ids=["default", "parallel"])
+@pytest.mark.parametrize("asynchronous", CLIENTS)
+async def test_answers_every_search_the_model_asked_for(asynchronous, parallel):
+    calls = [tool_call("call-1", "search", query="alpha news"), tool_call("call-2", "search", query="beta news")]
+    api = FakeOpenAIApi(completion(content=None, tool_calls=calls), ANSWER)
+    exa, client = wrapped(asynchronous, api)
+    request = exa.async_request if asynchronous else exa.request
+    second = {**SEARCH_RESPONSE, "results": [{**SEARCH_RESPONSE["results"][0], "text": "Beta text"}]}
+    request.side_effect = [SEARCH_RESPONSE, second]
+
+    reply = await ask(asynchronous, client, num_results=2, **parallel)
+
+    searches = [call.args[1] for call in request.call_args_list]
+    assert [(search["query"], search["numResults"]) for search in searches] == [("alpha news", 2), ("beta news", 2)]
+    assistant, *tool_messages = api.requests[1]["messages"][len(QUESTION) :]
+    assert [call["id"] for call in assistant["tool_calls"]] == ["call-1", "call-2"]
+    assert [message["tool_call_id"] for message in tool_messages] == ["call-1", "call-2"]
+    assert "Alpha text" in tool_messages[0]["content"]
+    assert "Beta text" in tool_messages[1]["content"]
+    assert [result.text for result in reply.exa_result.results] == ["Alpha text"]
+
+
+@pytest.mark.parametrize("asynchronous", CLIENTS)
+async def test_answers_a_tool_call_it_cannot_search_for(asynchronous):
+    calls = [tool_call("call-1", "lookup"), tool_call("call-2", "search", query="alpha news")]
+    api = FakeOpenAIApi(completion(content=None, tool_calls=calls), ANSWER)
+    _, client = wrapped(asynchronous, api)
+
+    await ask(asynchronous, client)
+
+    tool_messages = api.requests[1]["messages"][len(QUESTION) + 1 :]
+    assert [message["tool_call_id"] for message in tool_messages] == ["call-1", "call-2"]
+    assert tool_messages[0]["content"] == "No search was run for this tool call."
+    assert "Alpha text" in tool_messages[1]["content"]

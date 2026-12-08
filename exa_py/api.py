@@ -48,9 +48,10 @@ from exa_py.utils import (
     ExaOpenAICompletion,
     _convert_schema_input,
     _get_package_version,
+    _get_search_queries,
     add_message_to_messages,
     format_exa_result,
-    maybe_get_query,
+    maybe_get_query,  # noqa: F401  (importable from here in earlier releases)
     JSONSchemaInput,
 )
 from .websets import WebsetsClient
@@ -4128,7 +4129,9 @@ class Exa:
         After wrapping, any call to `client.chat.completions.create` will be intercepted
         and enhanced with Exa RAG functionality. To disable Exa for a specific call,
         set `use_exa="none"` in the `create` method; `use_exa="required"` makes
-        the model search once before it answers. To wrap an `AsyncOpenAI`
+        the model search once before it answers. By default the model decides,
+        and may ask for several searches at once: each one is run, and the
+        completion's `exa_result` holds the first. To wrap an `AsyncOpenAI`
         client, use `AsyncExa.wrap`.
 
         Args:
@@ -4210,35 +4213,41 @@ class Exa:
 
         completion = create_fn(messages=messages, **create_kwargs)
 
-        query = maybe_get_query(completion)
+        queries = _get_search_queries(completion)
 
-        if not query:
+        if not queries:
             return ExaOpenAICompletion.from_completion(
                 completion=completion, exa_result=None
             )
 
-        # We do a search_and_contents automatically
-        exa_result = self.search_and_contents(
-            query=query,
-            num_results=exa_kwargs.get("num_results"),
-            include_domains=exa_kwargs.get("include_domains"),
-            exclude_domains=exa_kwargs.get("exclude_domains"),
-            start_crawl_date=exa_kwargs.get("start_crawl_date"),
-            end_crawl_date=exa_kwargs.get("end_crawl_date"),
-            start_published_date=exa_kwargs.get("start_published_date"),
-            end_published_date=exa_kwargs.get("end_published_date"),
-            include_text=exa_kwargs.get("include_text"),
-            exclude_text=exa_kwargs.get("exclude_text"),
-            type=exa_kwargs.get("type"),
-            category=exa_kwargs.get("category"),
-            flags=exa_kwargs.get("flags"),
-        )
-        exa_str = format_exa_result(exa_result, max_len=max_len)
-        new_messages = add_message_to_messages(completion, messages, exa_str)
+        # We do a search_and_contents automatically, one for each search call
+        exa_results = {
+            call_id: self.search_and_contents(
+                query=query,
+                num_results=exa_kwargs.get("num_results"),
+                include_domains=exa_kwargs.get("include_domains"),
+                exclude_domains=exa_kwargs.get("exclude_domains"),
+                start_crawl_date=exa_kwargs.get("start_crawl_date"),
+                end_crawl_date=exa_kwargs.get("end_crawl_date"),
+                start_published_date=exa_kwargs.get("start_published_date"),
+                end_published_date=exa_kwargs.get("end_published_date"),
+                include_text=exa_kwargs.get("include_text"),
+                exclude_text=exa_kwargs.get("exclude_text"),
+                type=exa_kwargs.get("type"),
+                category=exa_kwargs.get("category"),
+                flags=exa_kwargs.get("flags"),
+            )
+            for call_id, query in queries.items()
+        }
+        exa_strs = {
+            call_id: format_exa_result(result, max_len=max_len)
+            for call_id, result in exa_results.items()
+        }
+        new_messages = add_message_to_messages(completion, messages, exa_strs)
         completion = create_fn(messages=new_messages, **_answer_kwargs(create_kwargs))
 
         exa_completion = ExaOpenAICompletion.from_completion(
-            completion=completion, exa_result=exa_result
+            completion=completion, exa_result=next(iter(exa_results.values()))
         )
         return exa_completion
 
@@ -5570,15 +5579,17 @@ class AsyncExa(Exa):
         """`Exa._create_with_tool`'s steps, awaiting the OpenAI client and the Exa search."""
         create_kwargs["tools"] = _openai_search_tools()
         completion = await create_fn(messages=messages, **create_kwargs)
-        query = maybe_get_query(completion)
-        if not query:
+        queries = _get_search_queries(completion)
+        if not queries:
             return ExaOpenAICompletion.from_completion(completion=completion, exa_result=None)
 
-        exa_result = await self.search_and_contents(query=query, **exa_kwargs)
-        exa_str = format_exa_result(exa_result, max_len=max_len)
-        new_messages = add_message_to_messages(completion, messages, exa_str)
+        exa_results = {
+            call_id: await self.search_and_contents(query=query, **exa_kwargs) for call_id, query in queries.items()
+        }
+        exa_strs = {call_id: format_exa_result(result, max_len=max_len) for call_id, result in exa_results.items()}
+        new_messages = add_message_to_messages(completion, messages, exa_strs)
         completion = await create_fn(messages=new_messages, **_answer_kwargs(create_kwargs))
-        return ExaOpenAICompletion.from_completion(completion=completion, exa_result=exa_result)
+        return ExaOpenAICompletion.from_completion(completion=completion, exa_result=next(iter(exa_results.values())))
 
     async def answer(
         self,

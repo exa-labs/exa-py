@@ -20,25 +20,42 @@ def maybe_get_query(completion) -> Optional[str]:
     return None
 
 
-def add_message_to_messages(completion, messages, exa_result) -> list[dict]:
-    """Add assistant message and exa result to messages list. Also remove previous exa call and results."""
+def _get_search_queries(completion) -> dict[str, str]:
+    """Map the ID of each search tool call in the completion to its query."""
+    queries = {}
+    for tool_call in completion.choices[0].message.tool_calls or []:
+        if tool_call.function.name == "search":
+            query = json.loads(tool_call.function.arguments)["query"]
+            if query:
+                queries[tool_call.id] = query
+    return queries
+
+
+def add_message_to_messages(completion, messages, exa_result: Union[str, dict[str, str]]) -> list[dict]:
+    """Add assistant message and exa result to messages list. Also remove previous exa call and results.
+
+    Every tool call in the assistant message gets a tool message, since the API
+    rejects a request that leaves one unanswered. `exa_result` maps tool call
+    IDs to their search results; a string is the result of the first call.
+    """
     assistant_message = completion.choices[0].message
     assert assistant_message.tool_calls, "Must use this with a tool call request"
+    if isinstance(exa_result, str):
+        exa_result = {assistant_message.tool_calls[0].id: exa_result}
     # Remove previous exa call and results to prevent blowing up history
     messages = [
         message for message in messages if not (message.get("role") == "function")
     ]
 
+    messages.append(assistant_message)
     messages.extend(
-        [
-            assistant_message,
-            {
-                "role": "tool",
-                "name": "search",
-                "tool_call_id": assistant_message.tool_calls[0].id,
-                "content": exa_result,
-            },
-        ]
+        {
+            "role": "tool",
+            "name": tool_call.function.name,
+            "tool_call_id": tool_call.id,
+            "content": exa_result.get(tool_call.id, "No search was run for this tool call."),
+        }
+        for tool_call in assistant_message.tool_calls
     )
 
     return messages
