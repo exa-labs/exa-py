@@ -1,13 +1,17 @@
 import importlib.metadata
 import json
 from typing import TYPE_CHECKING, Any, Optional, Union
-from openai.types.chat import ChatCompletion
 
 from pydantic import BaseModel
 from pydantic.json_schema import GenerateJsonSchema
 
+from . import _openai
+
 if TYPE_CHECKING:
-    from exa_py.api import ResultWithText, SearchResponse
+    from ._openai import (
+        ChatCompletion as ChatCompletion,
+        ExaOpenAICompletion as ExaOpenAICompletion,
+    )
 
 
 def maybe_get_query(completion) -> Optional[str]:
@@ -52,49 +56,6 @@ def format_exa_result(exa_result, max_len: int = -1):
     ]
 
     return "\n".join(str)
-
-
-class ExaOpenAICompletion(ChatCompletion):
-    """Exa wrapper for OpenAI completion."""
-
-    def __init__(
-        self,
-        exa_result: Optional["SearchResponse[ResultWithText]"],
-        id,
-        choices,
-        created,
-        model,
-        object,
-        system_fingerprint=None,
-        usage=None,
-    ):
-        super().__init__(
-            id=id,
-            choices=choices,
-            created=created,
-            model=model,
-            object=object,
-            system_fingerprint=system_fingerprint,
-            usage=usage,
-        )
-        self.exa_result = exa_result
-
-    @classmethod
-    def from_completion(
-        cls,
-        exa_result: Optional["SearchResponse[ResultWithText]"],
-        completion: ChatCompletion,
-    ):
-        return cls(
-            exa_result=exa_result,
-            id=completion.id,
-            choices=completion.choices,
-            created=completion.created,
-            model=completion.model,
-            object=completion.object,
-            system_fingerprint=completion.system_fingerprint,
-            usage=completion.usage,
-        )
 
 
 JSONSchemaInput = Union[type[BaseModel], dict[str, Any]]
@@ -222,3 +183,19 @@ def _get_package_version() -> str:
         pass
 
     return "unknown"
+
+
+
+def __getattr__(name: str) -> Any:
+    if name in ("ChatCompletion", "ExaOpenAICompletion"):
+        return getattr(_openai, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+__all__ = [name for name in globals() if not name.startswith("_")] + [
+    "ChatCompletion", "ExaOpenAICompletion",
+]
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

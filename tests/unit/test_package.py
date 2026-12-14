@@ -3,6 +3,9 @@
 import importlib
 import importlib.metadata
 import pkgutil
+import subprocess
+import sys
+from textwrap import dedent
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,6 +13,39 @@ import pytest
 
 import exa_py
 from exa_py import AsyncExa, Exa
+
+
+def test_search_does_not_load_openai():
+    script = """
+        import asyncio
+        import sys
+        from unittest.mock import AsyncMock, Mock
+        from typing import get_type_hints
+
+        from exa_py import AsyncExa, Exa
+        from exa_py import api, utils
+
+        response = {"results": [], "requestId": "test-request"}
+        exa = Exa("test-key")
+        exa.request = Mock(return_value=response)
+        assert exa.search("test").results == []
+
+        async def search():
+            async with AsyncExa("test-key") as exa:
+                exa.async_request = AsyncMock(return_value=response)
+                assert (await exa.search("test")).results == []
+
+        asyncio.run(search())
+        assert "openai" not in sys.modules
+
+        from openai import OpenAI
+        from openai.types.chat import ChatCompletion
+        assert get_type_hints(Exa.wrap)["client"] is OpenAI
+        assert api.OpenAI is OpenAI
+        assert api.ExaOpenAICompletion is utils.ExaOpenAICompletion
+        assert issubclass(utils.ExaOpenAICompletion, ChatCompletion)
+    """
+    subprocess.run([sys.executable, "-c", dedent(script)], check=True)
 
 
 def test_user_agent_reports_the_installed_version():
