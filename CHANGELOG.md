@@ -1,5 +1,31 @@
 # Changelog
 
+## [2.31.0](https://github.com/exa-labs/exa-py/compare/v2.30.0...v2.31.0) (2026-12-18)
+
+
+### Features
+
+* add `browse` support to Agent run creation and cost details ([59914cb](https://github.com/exa-labs/exa-py/commit/59914cbae0cdf6550a90ede6e7e130b2e117a2a6))
+* add access to undeclared search response fields through `model_extra` ([59914cb](https://github.com/exa-labs/exa-py/commit/59914cbae0cdf6550a90ede6e7e130b2e117a2a6))
+* add lenient response parsing for undocumented API response shapes ([59914cb](https://github.com/exa-labs/exa-py/commit/59914cbae0cdf6550a90ede6e7e130b2e117a2a6))
+* add URL monitor types and monitor run support ([59914cb](https://github.com/exa-labs/exa-py/commit/59914cbae0cdf6550a90ede6e7e130b2e117a2a6))
+
+
+### Bug Fixes
+
+* fix `get_contents` tool errors to explain failed URL retrieval statuses ([59914cb](https://github.com/exa-labs/exa-py/commit/59914cbae0cdf6550a90ede6e7e130b2e117a2a6))
+* fix `Result.subpages` typing to return linked-page dictionaries ([59914cb](https://github.com/exa-labs/exa-py/commit/59914cbae0cdf6550a90ede6e7e130b2e117a2a6))
+
+
+### Documentation
+
+* document `category` as a legacy search parameter ([59914cb](https://github.com/exa-labs/exa-py/commit/59914cbae0cdf6550a90ede6e7e130b2e117a2a6))
+* document `subpages` crawl limits for content requests ([59914cb](https://github.com/exa-labs/exa-py/commit/59914cbae0cdf6550a90ede6e7e130b2e117a2a6))
+* document cached content behavior when `max_age_hours` is omitted or positive ([59914cb](https://github.com/exa-labs/exa-py/commit/59914cbae0cdf6550a90ede6e7e130b2e117a2a6))
+* document nullable fields in structured summary JSON schemas ([59914cb](https://github.com/exa-labs/exa-py/commit/59914cbae0cdf6550a90ede6e7e130b2e117a2a6))
+* document search examples without `start_published_date` ([59914cb](https://github.com/exa-labs/exa-py/commit/59914cbae0cdf6550a90ede6e7e130b2e117a2a6))
+* document URL count and length limits for `get_contents` ([59914cb](https://github.com/exa-labs/exa-py/commit/59914cbae0cdf6550a90ede6e7e130b2e117a2a6))
+
 ## [2.30.0](https://github.com/exa-labs/exa-py/compare/v2.29.0...v2.30.0) (2026-12-02)
 
 
