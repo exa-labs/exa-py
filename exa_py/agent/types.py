@@ -107,6 +107,8 @@ class AgentCostDollars(BaseModel):
     phone_numbers: Optional[float] = Field(default=None, alias="phoneNumbers")
     data_sources: Optional[Dict[str, float]] = Field(default=None, alias="dataSources")
     """Per-provider cost in dollars for Exa Connect data sources used during the run."""
+    browse: Optional[float] = None
+    """USD billed for the Agent's browser use, included in ``total``. Present only for runs that browsed."""
 
     model_config = {"populate_by_name": True, "extra": "allow"}
 
@@ -236,5 +238,7 @@ class CreateAgentRunParams(BaseModel):
     """Exa Connect data providers to enable for the run."""
     user_identifier: Optional[str] = Field(default=None, alias="userIdentifier")
     """Opaque, non-personal identifier of the end user the run is made on behalf of."""
+    browse: Optional[bool] = None
+    """``True`` lets the Agent use a cloud browser during the run. Off by default. Only ``auto`` and ``ultra`` effort browse."""
 
     model_config = {"populate_by_name": True, "extra": "allow"}

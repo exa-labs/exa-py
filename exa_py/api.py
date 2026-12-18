@@ -367,26 +367,6 @@ def _parse_entities(entities_data: Optional[List[dict]]) -> Optional[List[Entity
     if not entities_data:
         return None
 
-    # Import here to avoid circular imports (Entity types defined later in file)
-    from exa_py.api import (
-        CompanyEntity,
-        PersonEntity,
-        UnknownEntity,
-        EntityCompanyProperties,
-        EntityPersonProperties,
-        EntityCompanyPropertiesWorkforce,
-        EntityCompanyPropertiesHeadquarters,
-        EntityCompanyPropertiesFinancials,
-        EntityCompanyPropertiesFundingRound,
-        EntityCompanyPropertiesWebTraffic,
-        EntityDateRange,
-        EntityPersonPropertiesCompanyRef,
-        EntityPersonPropertiesWorkHistoryEntry,
-        EntityPersonPropertiesInstitutionRef,
-        EntityPersonPropertiesEducationHistoryEntry,
-        EntityPersonPropertiesNotableWork,
-        EntityPersonPropertiesResearch,
-    )
 
     def parse_date_range(data: Optional[dict]) -> Optional[EntityDateRange]:
         if not data:
@@ -508,7 +488,7 @@ def _parse_entities(entities_data: Optional[List[dict]]) -> Optional[List[Entity
             research=parse_research(data.get("research")),
         )
 
-    entities = []
+    entities: List[Entity] = []
     for entity_data in entities_data:
         entity_type = entity_data.get("type")
         if entity_type == "company":
@@ -535,7 +515,7 @@ def _parse_entities(entities_data: Optional[List[dict]]) -> Optional[List[Entity
     return entities if entities else None
 
 
-# Category options for search filtering
+# Values accepted by the legacy `category` search parameter
 Category = Literal[
     "company",
     "news",
@@ -544,7 +524,7 @@ Category = Literal[
     "financial report",
     "people",
 ]
-"""Data category to focus on when searching. Each category returns results specialized for that content type."""
+"""Values for the legacy `category` search parameter. For new requests, describe the kind of page you want in the query instead, such as "10-K filings" or "peer-reviewed papers"."""
 
 # Search type options
 SearchType = Literal[
@@ -801,7 +781,7 @@ SEARCH_OPTIONS_TYPES = {
         SearchType,
         str,
     ],  # Search type: 'auto', 'fast', 'deep-lite', 'deep', 'deep-reasoning', 'neural', 'instant', or 'lite' (Default: auto)
-    "category": [str],  # A data category to focus on.
+    "category": [str],  # Legacy. Describe the kind of page you want in the query instead.
     "flags": [list],  # Experimental flags array for Exa usage.
     "moderation": [bool],  # If true, moderate search results for safety.
     "contents": [dict, bool],  # Options for retrieving page contents
@@ -828,7 +808,7 @@ FIND_SIMILAR_OPTIONS_TYPES = {
     "include_text": [list],
     "exclude_text": [list],
     "exclude_source_domain": [bool],
-    "category": [str],  # A data category to focus on.
+    "category": [str],  # Legacy. Describe the kind of page you want in the query instead.
     "flags": [list],  # Experimental flags array for Exa usage.
     "contents": [dict, bool],  # Options for retrieving page contents
 }
@@ -918,7 +898,7 @@ def is_valid_type(value, expected_type):
     return False  # For any other case
 
 
-def parse_cost_dollars(raw: dict) -> Optional[CostDollars]:
+def parse_cost_dollars(raw: Optional[dict]) -> Optional[CostDollars]:
     """
     Parse the costDollars JSON into a CostDollars object, or return None if missing/invalid.
     """
@@ -953,16 +933,16 @@ SECTION_TAG = Literal[
 class TextContentsOptions(TypedDict, total=False):
     """A class representing the options that you can specify when requesting text
 
+    `verbosity` and the section filters apply to pages with section structure,
+    whether cached or fetched live.
+
     Attributes:
         max_characters (int): The maximum number of characters to return. Default: None (no limit).
         include_html_tags (bool): If true, include HTML tags in the returned text. Default false.
         verbosity (VERBOSITY_OPTIONS): Controls verbosity level of returned content.
             "compact" (default): main content only; "standard": balanced; "full": all sections.
-            Requires max_age_hours=0 to take effect.
         include_sections (List[SECTION_TAG]): Only include content from these semantic sections.
-            Requires max_age_hours=0 to take effect.
         exclude_sections (List[SECTION_TAG]): Exclude content from these semantic sections.
-            Requires max_age_hours=0 to take effect.
     """
 
     max_characters: int
@@ -1001,12 +981,13 @@ class JSONSchema(TypedDict, total=False):
 
 
 class SummaryContentsOptions(TypedDict, total=False):
-    """A class representing the options that you can specify when requesting summary
+    """Options for generating a page summary.
 
     Attributes:
         query (str): The query string for the summary. Summary will bias towards answering the query.
-        schema (Union[BaseModel, dict[str, Any]]): JSON schema for structured output from summary.
-            Can be a Pydantic model (automatically converted) or a dict containing JSON Schema.
+        schema (JSONSchemaInput): A Pydantic model class or a JSON Schema dict for structured output.
+            In a dict, ``type`` takes one name, not a list. For a nullable integer
+            field under ``properties``, use ``{"anyOf": [{"type": "integer"}, {"type": "null"}]}``.
     """
 
     query: str
@@ -1077,9 +1058,10 @@ class ContentsOptions(TypedDict, total=False):
         summary (SummaryContentsOptions | True): Options for summary generation, or True for defaults.
         context (ContextContentsOptions | True): Deprecated. Use ``highlights`` or ``text``.
         max_age_hours (int): Maximum age of cached content in hours. If content is older, it will be
-            fetched fresh. A failed fetch may return the latest cached copy instead.
-            Special values: 0 = return live content, fetched within the last 60 seconds,
-            -1 = never fetch fresh (use cached content only). Example: 168 = fetch fresh for pages older than 7 days.
+            fetched fresh. With a positive value, if that fetch fails, Exa can return an older cached
+            copy. When omitted, get_contents uses a cached copy of any age and
+            fetches live only when there is none, and search uses cached content only.
+            Special values: 0 = return live content, fetched within the last 60 seconds, except on domains Exa reads from its cache only; check each status's ``source``. -1 = never fetch fresh (use cached content only). Example: 168 = fetch fresh for pages older than 7 days.
         livecrawl (str): Deprecated. Use ``max_age_hours`` instead. Does not guarantee freshly fetched
             content. Cannot be combined with ``max_age_hours``.
         snapshot_as_of (str): ISO 8601 datetime. Return the newest stored version at or before this instant instead of live content.
@@ -1122,8 +1104,8 @@ class CostDollars:
     """Represents costDollars field in the API response."""
 
     total: float
-    search: CostDollarsSearch = None
-    contents: CostDollarsContents = None
+    search: Optional[CostDollarsSearch] = None
+    contents: Optional[CostDollarsContents] = None
 
 
 # Entity types for search results
@@ -1355,8 +1337,25 @@ def _entity_label(entity: Entity) -> str:
     return entity.properties.name or "Unknown"
 
 
+class _ExtraFields:
+    """Gives attribute access to the response fields a class keeps in `model_extra`."""
+
+    model_extra: Dict[str, Any]
+
+    def __getattr__(self, name: str) -> Any:
+        # Runs only when normal lookup fails. Read through __dict__ so that copying or
+        # unpickling an instance that has no model_extra yet cannot recurse into here.
+        if name == "model_extra":
+            # An instance unpickled from an SDK version that predates model_extra has none.
+            return self.__dict__.setdefault("model_extra", {})
+        extra = self.__dict__.get("model_extra")
+        if extra is not None and name in extra:
+            return extra[name]
+        raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+
+
 @dataclass
-class _Result:
+class _Result(_ExtraFields):
     """A class representing the base fields of a search result.
 
     Attributes:
@@ -1370,11 +1369,15 @@ class _Result:
         author (str, optional): The author of the content (if available).
         image (str, optional): A URL to an image associated with the content (if available).
         favicon (str, optional): A URL to the favicon (if available).
-        subpages (List[_Result], optional): Subpages of main page
+        subpages (List[Dict[str, Any]], optional): Linked pages as dictionaries with
+            the API's original keys. Read each URL as ``subpage["url"]``.
         extras (Dict, optional): Additional metadata; e.g. links, images.
         entities (List[Entity], optional): Structured entity data about the page. Company and person entities parse into CompanyEntity and PersonEntity, and every other type into UnknownEntity, whose properties are a dict. Check `isinstance(entity, UnknownEntity)` or `entity.type` before reading `entity.properties`.
         crawl_date (str, optional): The date the page was last crawled (if available).
         snapshot_at (str, optional): Crawl instant of the stored version served for a snapshotAsOf request.
+        model_extra (Dict[str, Any]): Fields the API returned that this SDK version does not
+            declare, keyed in snake_case with each value as the API returned it. Each one is
+            also readable as an attribute.
     """
 
     url: str
@@ -1385,11 +1388,12 @@ class _Result:
     author: Optional[str] = None
     image: Optional[str] = None
     favicon: Optional[str] = None
-    subpages: Optional[List[_Result]] = None
+    subpages: Optional[List[Dict[str, Any]]] = None
     extras: Optional[Dict] = None
     entities: Optional[List[Entity]] = None
     crawl_date: Optional[str] = None
     snapshot_at: Optional[str] = None
+    model_extra: Dict[str, Any] = dataclasses.field(default_factory=dict)
 
     def __init__(
         self,
@@ -1406,7 +1410,9 @@ class _Result:
         entities=None,
         crawl_date=None,
         snapshot_at=None,
+        model_extra=None,
     ):
+        self.model_extra = dict(model_extra) if model_extra else {}
         self.url = url
         self.id = id
         self.title = title
@@ -1481,6 +1487,7 @@ class Result(_Result):
         summary=None,
         highlights=None,
         highlight_scores=None,
+        model_extra=None,
     ):
         super().__init__(
             url,
@@ -1496,6 +1503,7 @@ class Result(_Result):
             entities,
             crawl_date,
             snapshot_at,
+            model_extra=model_extra,
         )
         self.text = text
         self.summary = summary
@@ -1543,6 +1551,7 @@ class ResultWithText(_Result):
         crawl_date=None,
         snapshot_at=None,
         text="",
+        model_extra=None,
     ):
         super().__init__(
             url,
@@ -1558,6 +1567,7 @@ class ResultWithText(_Result):
             entities,
             crawl_date,
             snapshot_at,
+            model_extra=model_extra,
         )
         self.text = text
 
@@ -1593,6 +1603,7 @@ class ResultWithSummary(_Result):
         crawl_date=None,
         snapshot_at=None,
         summary="",
+        model_extra=None,
     ):
         super().__init__(
             url,
@@ -1608,6 +1619,7 @@ class ResultWithSummary(_Result):
             entities,
             crawl_date,
             snapshot_at,
+            model_extra=model_extra,
         )
         self.summary = summary
 
@@ -1646,6 +1658,7 @@ class ResultWithTextAndSummary(_Result):
         snapshot_at=None,
         text="",
         summary="",
+        model_extra=None,
     ):
         super().__init__(
             url,
@@ -1661,6 +1674,7 @@ class ResultWithTextAndSummary(_Result):
             entities,
             crawl_date,
             snapshot_at,
+            model_extra=model_extra,
         )
         self.text = text
         self.summary = summary
@@ -2238,7 +2252,7 @@ class AsyncStreamSearchResponse(AsyncStreamAnswerResponse):
             It is None until the stream has been read to the end.
     """
 
-    def __aiter__(self) -> AsyncIterator[SearchStreamChunk]:
+    def __aiter__(self) -> AsyncIterator[SearchStreamChunk]:  # pyrefly: ignore[bad-override]
         if _is_json_response(self._raw_response):
             return self._aiter_json()
         return cast(AsyncIterator[SearchStreamChunk], super().__aiter__())
@@ -2311,8 +2325,8 @@ def _parse_content_status(raw: Dict[str, Any]) -> ContentStatus:
     """Build a ContentStatus from one entry of a contents response's `statuses`."""
     error = raw.get("error")
     return ContentStatus(
-        id=raw.get("id"),
-        status=raw.get("status"),
+        id=raw.get("id") or "",
+        status=raw.get("status") or "",
         source=raw.get("source"),
         error=ContentStatusError(
             tag=error.get("tag"),
@@ -2324,7 +2338,7 @@ def _parse_content_status(raw: Dict[str, Any]) -> ContentStatus:
 
 
 @dataclass
-class SearchResponse(Generic[T]):
+class SearchResponse(_ExtraFields, Generic[T]):
     """A class representing the response for a search operation.
 
     Attributes:
@@ -2348,6 +2362,9 @@ class SearchResponse(Generic[T]):
         decisions (SearchDecisions, optional): Answers to the request's
             ``decisions``, keyed by question name. Returned when ``decisions``
             is provided.
+        model_extra (Dict[str, Any]): Fields the API returned that this SDK version does not
+            declare, keyed in snake_case with each value as the API returned it. Each one is
+            also readable as an attribute.
     """
 
     results: List[T]
@@ -2362,6 +2379,7 @@ class SearchResponse(Generic[T]):
     notices: Optional[List[SearchNotice]] = None
     request_id: Optional[str] = None
     decisions: Optional[SearchDecisions] = None
+    model_extra: Dict[str, Any] = dataclasses.field(default_factory=dict)
 
     def __str__(self):
         output = "\n\n".join(str(result) for result in self.results)
@@ -2655,10 +2673,25 @@ def parse_search_decisions(raw: Any) -> Optional[SearchDecisions]:
     )
 
 
+_RESULT_FIELDS = frozenset(field.name for field in dataclasses.fields(Result))
+_SEARCH_RESPONSE_FIELDS = frozenset(field.name for field in dataclasses.fields(SearchResponse))
+
+
+def _undeclared_fields(raw: Dict[str, Any], declared: frozenset) -> Dict[str, Any]:
+    """Return the fields of a response object that its class does not declare.
+
+    Only the field's own name becomes snake_case. Its value stays as the API returned it,
+    because keys inside it can be data, such as names the caller chose.
+    """
+    named = ((camel_to_snake(key), value) for key, value in raw.items())
+    return {name: value for name, value in named if name not in declared}
+
+
 def _parse_result(raw: Dict[str, Any]) -> Result:
     """Build a Result from one entry of a response's `results`."""
     snake_result = to_snake_case(raw)
     return Result(
+        model_extra=_undeclared_fields(raw, _RESULT_FIELDS),
         url=snake_result.get("url"),
         id=snake_result.get("id"),
         title=snake_result.get("title"),
@@ -2693,6 +2726,7 @@ def _parse_search_response(data: Dict[str, Any]) -> SearchResponse[Result]:
         notices=parse_search_notices(data.get("notices")),
         request_id=data.get("requestId"),
         decisions=parse_search_decisions(data.get("decisions")),
+        model_extra=_undeclared_fields(data, _SEARCH_RESPONSE_FIELDS),
     )
 
 
@@ -2707,6 +2741,7 @@ def _parse_contents_response(data: Dict[str, Any]) -> SearchResponse[Result]:
         statuses=[_parse_content_status(status) for status in data.get("statuses", [])],
         search_time=data.get("searchTime"),
         request_id=data.get("requestId"),
+        model_extra=_undeclared_fields(data, _SEARCH_RESPONSE_FIELDS),
     )
 
 
@@ -2725,6 +2760,7 @@ def _parse_find_similar_response(
         cost_dollars=parse_cost_dollars(data.get("costDollars")),
         search_time=data.get("searchTime"),
         request_id=data.get("requestId"),
+        model_extra=_undeclared_fields(data, _SEARCH_RESPONSE_FIELDS),
     )
 
 
@@ -2791,7 +2827,7 @@ def _search_and_contents_body(
     ):
         options["text"] = {"max_characters": DEFAULT_MAX_CHARACTERS}
 
-    merged_options = {}
+    merged_options: Dict[str, Any] = {}
     merged_options.update(SEARCH_OPTIONS_TYPES)
     merged_options.update(CONTENTS_OPTIONS_TYPES)
     merged_options.update(CONTENTS_ENDPOINT_OPTIONS_TYPES)
@@ -2820,7 +2856,7 @@ def _contents_body(
     if isinstance(urls, str):
         urls = [urls]
     elif isinstance(urls, list) and len(urls) > 0 and isinstance(urls[0], _Result):
-        urls = [r.url for r in urls]
+        urls = [r.url for r in urls if isinstance(r, _Result)]
 
     options: Dict[str, Any] = {"urls": urls}
     for k, v in kwargs.items():
@@ -2834,7 +2870,7 @@ def _contents_body(
     ):
         options["text"] = {"max_characters": DEFAULT_MAX_CHARACTERS}
 
-    merged_options = {}
+    merged_options: Dict[str, Any] = {}
     merged_options.update(CONTENTS_OPTIONS_TYPES)
     merged_options.update(CONTENTS_ENDPOINT_OPTIONS_TYPES)
     merged_options.update(CONTENTS_REQUEST_OPTIONS_TYPES)
@@ -3355,8 +3391,7 @@ class Exa:
             type (SearchType, optional): Search type - 'auto' (default), 'fast',
                 'deep-lite', 'deep', 'deep-reasoning', 'neural', 'instant', or 'lite'
                 (beta: low-cost, reduced parameter set).
-            category (Category, optional): Data category to focus on (e.g.
-                'company', 'news', 'publication').
+            category (Category, optional): Legacy. Describe the kind of page you want in the query instead.
             flags (List[str], optional): Experimental flags for Exa usage.
             moderation (bool, optional): If True, the search results will be moderated for safety.
             user_location (str | UserLocation, optional): The end user's location, as a
@@ -3436,6 +3471,7 @@ class Exa:
             extra_query=extra_query,
         )
 
+        assert isinstance(data, dict)
         return _parse_search_response(data)
 
     def stream_search(
@@ -3491,7 +3527,7 @@ class Exa:
                 text and discard matching results.
             type (SearchType, optional): Search type - 'auto' (default), 'fast',
                 'deep-lite', 'deep', 'deep-reasoning', 'neural', or 'instant'.
-            category (Category, optional): Data category to focus on.
+            category (Category, optional): Legacy. Describe the kind of page you want in the query instead.
             flags (List[str], optional): Experimental flags for Exa usage.
             moderation (bool, optional): If True, the search results will be moderated for safety.
             user_location (str | UserLocation, optional): The end user's location, as a
@@ -3546,6 +3582,7 @@ class Exa:
             extra_query=extra_query,
         )
 
+        assert not isinstance(raw_response, dict)
         return StreamSearchResponse(raw_response)
 
     @deprecated(_SEARCH_AND_CONTENTS_DEPRECATION)
@@ -3583,6 +3620,7 @@ class Exa:
             extra_query=extra_query,
         )
 
+        assert isinstance(data, dict)
         return _parse_search_response(data)
 
     @overload
@@ -3707,22 +3745,26 @@ class Exa:
         extra_body: Optional[Mapping[str, Any]] = None,
     ) -> SearchResponse[Any]: ...
 
-    def get_contents(self, urls: Union[str, List[str], List[_Result]], **kwargs):
+    def get_contents(self, urls: Union[str, List[str], List[_Result]], **kwargs) -> SearchResponse[Any]:
         """Retrieve contents for a list of URLs.
 
         Args:
-            urls (str | List[str] | List[Result]): A single URL, list of URLs, or list of Result objects.
+            urls (str | List[str] | List[Result]): A single URL, list of URLs, or list of Result objects
+                (1-100 non-empty URLs per request, up to 2,048 characters each; split larger lists across requests).
             text (TextContentsOptions | True, optional): Options for text extraction.
             summary (SummaryContentsOptions | True, optional): Options for summary generation.
             max_age_hours (int, optional): Maximum age of cached content in hours. If content is older,
-                it will be fetched fresh. A failed fetch may return the latest cached copy instead.
-                Special values: 0 = return live content, fetched within the last 60 seconds,
-                -1 = never fetch fresh (cache only). Example: 168 = fetch fresh for pages older than 7 days.
+                it will be fetched fresh. With a positive value, if that fetch fails, Exa can return
+                an older cached copy. When omitted, a cached copy of any age is used, and pages without
+                one are fetched live.
+                Special values: 0 = return live content, fetched within the last 60 seconds, except on domains Exa reads from its cache only; check each status's ``source``. -1 = never fetch fresh (cache only). Example: 168 = fetch fresh for pages older than 7 days.
             livecrawl (str, optional): Deprecated. Use ``max_age_hours`` instead. Does not guarantee
                 freshly fetched content. Cannot be combined with ``max_age_hours``.
             snapshot_as_of (str, optional): ISO 8601 datetime. Return the newest stored version at or before this instant instead of live content.
             filter_empty_results (bool, optional): Whether to filter out empty results.
-            subpages (int, optional): Number of subpages to retrieve.
+            subpages (int, optional): Number of linked pages to crawl per URL. The number
+                of URLs times ``subpages`` must not exceed 100 per request. For example,
+                with ``subpages=8``, send at most 12 URLs per batch.
             subpage_target (str | List[str], optional): Target subpages to retrieve.
             extras (ExtrasOptions, optional): Options for extra content (links, image_links).
             flags (List[str], optional): Experimental flags.
@@ -3769,6 +3811,7 @@ class Exa:
             extra_query=extra_query,
             extra_body=extra_body,
         )
+        assert isinstance(data, dict)
         return _parse_contents_response(data)
 
     @deprecated("find_similar()/findSimilar is deprecated. Use search() instead.")
@@ -3821,8 +3864,7 @@ class Exa:
                 Matching can be approximate. To exclude exact mentions, check returned
                 text and discard matching results.
             exclude_source_domain (bool, optional): Whether to exclude the source domain.
-            category (Category, optional): Data category to focus on (e.g.
-                'company', 'news', 'publication').
+            category (Category, optional): Legacy. Describe the kind of page you want in the query instead.
             flags (List[str], optional): Experimental flags.
             timeout (float, optional): Timeout in seconds for this request. Defaults to the client-level timeout.
             extra_headers (Mapping[str, Optional[str]], optional): Extra headers to send with the request.
@@ -3866,6 +3908,7 @@ class Exa:
             extra_query=extra_query,
             extra_body=extra_body,
         )
+        assert isinstance(data, dict)
         return _parse_find_similar_response(data)
 
     @overload
@@ -4074,7 +4117,7 @@ class Exa:
     ) -> SearchResponse[Any]: ...
 
     @deprecated(_FIND_SIMILAR_AND_CONTENTS_DEPRECATION)
-    def find_similar_and_contents(self, url: str, **kwargs):
+    def find_similar_and_contents(self, url: str, **kwargs) -> SearchResponse[Any]:
         """
         DEPRECATED: Use search() instead. The search() method returns text contents by default.
 
@@ -4089,7 +4132,7 @@ class Exa:
         extra_headers = kwargs.pop("extra_headers", None)
         extra_query = kwargs.pop("extra_query", None)
         extra_body = kwargs.pop("extra_body", None)
-        options = {"url": url}
+        options: Dict[str, Any] = {"url": url}
         for k, v in kwargs.items():
             if v is not None:
                 options[k] = v
@@ -4097,7 +4140,7 @@ class Exa:
         if "text" not in options and "summary" not in options:
             options["text"] = {"max_characters": DEFAULT_MAX_CHARACTERS}
 
-        merged_options = {}
+        merged_options: Dict[str, Any] = {}
         merged_options.update(FIND_SIMILAR_OPTIONS_TYPES)
         merged_options.update(CONTENTS_OPTIONS_TYPES)
         merged_options.update(CONTENTS_ENDPOINT_OPTIONS_TYPES)
@@ -4120,6 +4163,7 @@ class Exa:
             extra_query=extra_query,
             extra_body=extra_body,
         )
+        assert isinstance(data, dict)
         return _parse_find_similar_response(data, context=True)
 
     def wrap(self, client: OpenAI):
@@ -4178,7 +4222,7 @@ class Exa:
                 "flags": flags,
             }
 
-            create_kwargs = {"model": model}
+            create_kwargs: Dict[str, Any] = {"model": model}
             create_kwargs.update(openai_kwargs)
             if use_exa in ("none", "required"):
                 create_kwargs["tool_choice"] = use_exa
@@ -4241,24 +4285,6 @@ class Exa:
             completion=completion, exa_result=exa_result
         )
         return exa_completion
-
-    @overload
-    def answer(
-        self,
-        query: str,
-        *,
-        stream: Optional[bool] = False,
-        text: Optional[bool] = False,
-        system_prompt: Optional[str] = None,
-        model: Optional[Literal["exa", "exa-pro"]] = None,
-        output_schema: Optional[JSONSchemaInput] = None,
-        user_location: Optional[Union[str, UserLocation]] = None,
-        user_identifier: Optional[str] = None,
-        timeout: Optional[float] = None,
-        extra_headers: Optional[Mapping[str, Optional[str]]] = None,
-        extra_query: Optional[Mapping[str, Any]] = None,
-        extra_body: Optional[Mapping[str, Any]] = None,
-    ) -> Union[AnswerResponse, StreamAnswerResponse]: ...
 
     def answer(
         self,
@@ -4332,6 +4358,7 @@ class Exa:
             extra_query=extra_query,
             extra_body=extra_body,
         )
+        assert isinstance(response, dict)
         return _parse_answer_response(response)
 
     def stream_answer(
@@ -4399,6 +4426,7 @@ class Exa:
             extra_query=extra_query,
             extra_body=extra_body,
         )
+        assert not isinstance(raw_response, dict)
         return StreamAnswerResponse(raw_response)
 
 
@@ -4411,9 +4439,9 @@ class AsyncExa(Exa):
     monitors: AsyncSearchMonitorsClient  # type: ignore[assignment]
     agent: AsyncAgentNamespace  # type: ignore[assignment]
     beta: AsyncBetaClient  # type: ignore[assignment]
-    tools: AsyncToolNamespace
-    openai: AsyncOpenAINamespace
-    anthropic: AsyncAnthropicNamespace
+    tools: AsyncToolNamespace  # pyrefly: ignore[bad-override-mutable-attribute]
+    openai: AsyncOpenAINamespace  # pyrefly: ignore[bad-override-mutable-attribute]
+    anthropic: AsyncAnthropicNamespace  # pyrefly: ignore[bad-override-mutable-attribute]
     _client: Optional[httpx.AsyncClient]
     _accepts_async_api_key = True
 
@@ -4729,7 +4757,7 @@ class AsyncExa(Exa):
         issue_body_warnings(endpoint, method, payload, res.headers.get("x-request-id"))
         return payload
 
-    async def search(
+    async def search(  # pyrefly: ignore[bad-override]
         self,
         query: str,
         *,
@@ -4801,8 +4829,7 @@ class AsyncExa(Exa):
             type (SearchType, optional): Search type - 'auto' (default), 'fast',
                 'deep-lite', 'deep', 'deep-reasoning', 'neural', 'instant', or 'lite'
                 (beta: low-cost, reduced parameter set).
-            category (Category, optional): Data category to focus on (e.g.
-                'company', 'news', 'publication').
+            category (Category, optional): Legacy. Describe the kind of page you want in the query instead.
             flags (List[str], optional): Experimental flags for Exa usage.
             moderation (bool, optional): If True, the search results will be moderated for safety.
             user_location (str | UserLocation, optional): The end user's location, as a
@@ -4860,7 +4887,6 @@ class AsyncExa(Exa):
             >>> results = await async_exa.search(
             ...     "climate change research",
             ...     include_domains=["nature.com", "science.org"],
-            ...     start_published_date="2024-01-01"
             ... )
         """
         if stream:
@@ -4879,9 +4905,10 @@ class AsyncExa(Exa):
             extra_query=extra_query,
         )
 
+        assert isinstance(data, dict)
         return _parse_search_response(data)
 
-    async def stream_search(
+    async def stream_search(  # pyrefly: ignore[bad-override]
         self,
         query: str,
         *,
@@ -4934,7 +4961,7 @@ class AsyncExa(Exa):
                 text and discard matching results.
             type (SearchType, optional): Search type - 'auto' (default), 'fast',
                 'deep-lite', 'deep', 'deep-reasoning', 'neural', or 'instant'.
-            category (Category, optional): Data category to focus on.
+            category (Category, optional): Legacy. Describe the kind of page you want in the query instead.
             flags (List[str], optional): Experimental flags for Exa usage.
             moderation (bool, optional): If True, the search results will be moderated for safety.
             user_location (str | UserLocation, optional): The end user's location, as a
@@ -4988,10 +5015,11 @@ class AsyncExa(Exa):
             extra_query=extra_query,
         )
 
+        assert not isinstance(raw_response, dict)
         return AsyncStreamSearchResponse(raw_response)
 
     @deprecated(_SEARCH_AND_CONTENTS_DEPRECATION)
-    async def search_and_contents(
+    async def search_and_contents(  # pyrefly: ignore[bad-override]
         self,
         query: str,
         *,
@@ -5025,10 +5053,11 @@ class AsyncExa(Exa):
             extra_query=extra_query,
         )
 
+        assert isinstance(data, dict)
         return _parse_search_response(data)
 
     @overload
-    async def get_contents(
+    async def get_contents(  # pyrefly: ignore[bad-override]
         self,
         urls: Union[str, List[str], List[_Result]],
         *,
@@ -5149,22 +5178,26 @@ class AsyncExa(Exa):
         extra_body: Optional[Mapping[str, Any]] = None,
     ) -> SearchResponse[Any]: ...
 
-    async def get_contents(self, urls: Union[str, List[str], List[_Result]], **kwargs):
+    async def get_contents(self, urls: Union[str, List[str], List[_Result]], **kwargs) -> SearchResponse[Any]:
         """Retrieve contents for a list of URLs asynchronously.
 
         Args:
-            urls (str | List[str] | List[Result]): A single URL, list of URLs, or list of Result objects.
+            urls (str | List[str] | List[Result]): A single URL, list of URLs, or list of Result objects
+                (1-100 non-empty URLs per request, up to 2,048 characters each; split larger lists across requests).
             text (TextContentsOptions | True, optional): Options for text extraction.
             summary (SummaryContentsOptions | True, optional): Options for summary generation.
             max_age_hours (int, optional): Maximum age of cached content in hours. If content is older,
-                it will be fetched fresh. A failed fetch may return the latest cached copy instead.
-                Special values: 0 = return live content, fetched within the last 60 seconds,
-                -1 = never fetch fresh (cache only). Example: 168 = fetch fresh for pages older than 7 days.
+                it will be fetched fresh. With a positive value, if that fetch fails, Exa can return
+                an older cached copy. When omitted, a cached copy of any age is used, and pages without
+                one are fetched live.
+                Special values: 0 = return live content, fetched within the last 60 seconds, except on domains Exa reads from its cache only; check each status's ``source``. -1 = never fetch fresh (cache only). Example: 168 = fetch fresh for pages older than 7 days.
             livecrawl (str, optional): Deprecated. Use ``max_age_hours`` instead. Does not guarantee
                 freshly fetched content. Cannot be combined with ``max_age_hours``.
             snapshot_as_of (str, optional): ISO 8601 datetime. Return the newest stored version at or before this instant instead of live content.
             filter_empty_results (bool, optional): Whether to filter out empty results.
-            subpages (int, optional): Number of subpages to retrieve.
+            subpages (int, optional): Number of linked pages to crawl per URL. The number
+                of URLs times ``subpages`` must not exceed 100 per request. For example,
+                with ``subpages=8``, send at most 12 URLs per batch.
             subpage_target (str | List[str], optional): Target subpages to retrieve.
             extras (ExtrasOptions, optional): Options for extra content (links, image_links).
             flags (List[str], optional): Experimental flags.
@@ -5211,10 +5244,11 @@ class AsyncExa(Exa):
             extra_query=extra_query,
             extra_body=extra_body,
         )
+        assert isinstance(data, dict)
         return _parse_contents_response(data)
 
     @deprecated("find_similar()/findSimilar is deprecated. Use search() instead.")
-    async def find_similar(
+    async def find_similar(  # pyrefly: ignore[bad-override]
         self,
         url: str,
         *,
@@ -5263,8 +5297,7 @@ class AsyncExa(Exa):
                 Matching can be approximate. To exclude exact mentions, check returned
                 text and discard matching results.
             exclude_source_domain (bool, optional): Whether to exclude the source domain.
-            category (Category, optional): Data category to focus on (e.g.
-                'company', 'news', 'publication').
+            category (Category, optional): Legacy. Describe the kind of page you want in the query instead.
             flags (List[str], optional): Experimental flags.
             timeout (float, optional): Timeout in seconds for this request. Defaults to the client-level timeout.
             extra_headers (Mapping[str, Optional[str]], optional): Extra headers to send with the request.
@@ -5314,11 +5347,12 @@ class AsyncExa(Exa):
             extra_query=extra_query,
             extra_body=extra_body,
         )
+        assert isinstance(data, dict)
         return _parse_find_similar_response(data)
 
     @overload
     @deprecated(_FIND_SIMILAR_AND_CONTENTS_DEPRECATION)
-    async def find_similar_and_contents(
+    async def find_similar_and_contents(  # pyrefly: ignore[bad-override]
         self,
         url: str,
         *,
@@ -5489,7 +5523,7 @@ class AsyncExa(Exa):
     ) -> SearchResponse[Any]: ...
 
     @deprecated(_FIND_SIMILAR_AND_CONTENTS_DEPRECATION)
-    async def find_similar_and_contents(self, url: str, **kwargs):
+    async def find_similar_and_contents(self, url: str, **kwargs) -> SearchResponse[Any]:
         """
         DEPRECATED: Use search() instead. The search() method returns text contents by default.
 
@@ -5503,7 +5537,7 @@ class AsyncExa(Exa):
         extra_headers = kwargs.pop("extra_headers", None)
         extra_query = kwargs.pop("extra_query", None)
         extra_body = kwargs.pop("extra_body", None)
-        options = {"url": url}
+        options: Dict[str, Any] = {"url": url}
         for k, v in kwargs.items():
             if v is not None:
                 options[k] = v
@@ -5511,7 +5545,7 @@ class AsyncExa(Exa):
         if "text" not in options and "summary" not in options:
             options["text"] = {"max_characters": DEFAULT_MAX_CHARACTERS}
 
-        merged_options = {}
+        merged_options: Dict[str, Any] = {}
         merged_options.update(FIND_SIMILAR_OPTIONS_TYPES)
         merged_options.update(CONTENTS_OPTIONS_TYPES)
         merged_options.update(CONTENTS_ENDPOINT_OPTIONS_TYPES)
@@ -5534,13 +5568,14 @@ class AsyncExa(Exa):
             extra_query=extra_query,
             extra_body=extra_body,
         )
+        assert isinstance(data, dict)
         return _parse_find_similar_response(data, context=True)
 
     def wrap(self, client: Union[OpenAI, AsyncOpenAI]):
         """`Exa.wrap`, for an `OpenAI` or an `AsyncOpenAI` client."""
         return super().wrap(client)  # type: ignore[arg-type]
 
-    def _create_with_tool(
+    def _create_with_tool(  # pyrefly: ignore[bad-override]
         self,
         create_fn: Callable[..., Any],
         messages: List[ChatCompletionMessageParam],
@@ -5580,7 +5615,7 @@ class AsyncExa(Exa):
         completion = await create_fn(messages=new_messages, **_answer_kwargs(create_kwargs))
         return ExaOpenAICompletion.from_completion(completion=completion, exa_result=exa_result)
 
-    async def answer(
+    async def answer(  # pyrefly: ignore[bad-override]
         self,
         query: str,
         *,
@@ -5650,9 +5685,10 @@ class AsyncExa(Exa):
             extra_query=extra_query,
             extra_body=extra_body,
         )
+        assert isinstance(response, dict)
         return _parse_answer_response(response)
 
-    async def stream_answer(
+    async def stream_answer(  # pyrefly: ignore[bad-override]
         self,
         query: str,
         *,
@@ -5722,4 +5758,5 @@ class AsyncExa(Exa):
             extra_query=extra_query,
             extra_body=extra_body,
         )
+        assert not isinstance(raw_response, dict)
         return AsyncStreamAnswerResponse(raw_response)

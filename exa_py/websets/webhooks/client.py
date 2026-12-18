@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Optional, Dict, Any, Union, Iterator, AsyncIterator, List
 from typing_extensions import Unpack
 
+from ..._response import parse_response
 from ..types import (
     CreateWebhookParameters,
     Webhook,
@@ -53,7 +54,7 @@ class WebhookAttemptsClient(WebsetsBaseClient):
         }.items() if v is not None}
         
         response = self.request(f"/v0/webhooks/{webhook_id}/attempts", params=params, method="GET", **extra)
-        return ListWebhookAttemptsResponse.model_validate(response)
+        return parse_response(ListWebhookAttemptsResponse, response)
 
 class WebsetWebhooksClient(WebsetsBaseClient):
     """Client for managing Webset Webhooks."""
@@ -73,7 +74,7 @@ class WebsetWebhooksClient(WebsetsBaseClient):
             Webhook: The created webhook.
         """
         response = self.request("/v0/webhooks", data=params, **extra)
-        return Webhook.model_validate(response)
+        return parse_response(Webhook, response)
 
     def get(self, id: str, **extra: Unpack[ExtraRequestOptions]) -> Webhook:
         """Get a Webhook by ID.
@@ -86,7 +87,7 @@ class WebsetWebhooksClient(WebsetsBaseClient):
             Webhook: The retrieved webhook.
         """
         response = self.request(f"/v0/webhooks/{id}", method="GET", **extra)
-        return Webhook.model_validate(response)
+        return parse_response(Webhook, response)
 
     def list(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> ListWebhooksResponse:
         """List all Webhooks.
@@ -101,7 +102,7 @@ class WebsetWebhooksClient(WebsetsBaseClient):
         """
         params = {k: v for k, v in {"cursor": cursor, "limit": limit}.items() if v is not None}
         response = self.request("/v0/webhooks", params=params, method="GET", **extra)
-        return ListWebhooksResponse.model_validate(response)
+        return parse_response(ListWebhooksResponse, response)
 
     def update(self, id: str, params: Union[Dict[str, Any], UpdateWebhookParameters], **extra: Unpack[ExtraRequestOptions]) -> Webhook:
         """Update a Webhook.
@@ -115,7 +116,7 @@ class WebsetWebhooksClient(WebsetsBaseClient):
             Webhook: The updated webhook.
         """
         response = self.request(f"/v0/webhooks/{id}", data=params, method="PATCH", **extra)
-        return Webhook.model_validate(response)
+        return parse_response(Webhook, response)
 
     def delete(self, id: str, **extra: Unpack[ExtraRequestOptions]) -> Webhook:
         """Delete a Webhook.
@@ -128,7 +129,7 @@ class WebsetWebhooksClient(WebsetsBaseClient):
             Webhook: The deleted webhook.
         """
         response = self.request(f"/v0/webhooks/{id}", method="DELETE", **extra)
-        return Webhook.model_validate(response)
+        return parse_response(Webhook, response)
 
     def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[Webhook]:
         """Iterate through all Webhooks, handling pagination automatically.
@@ -253,7 +254,7 @@ class AsyncWebhookAttemptsClient(WebsetsAsyncBaseClient):
         }.items() if v is not None}
         
         response = await self.request(f"/v0/webhooks/{webhook_id}/attempts", params=params, method="GET", **extra)
-        return ListWebhookAttemptsResponse.model_validate(response)
+        return parse_response(ListWebhookAttemptsResponse, response)
 
 class AsyncWebsetWebhooksClient(WebsetsAsyncBaseClient):
     """Async client for managing Webset Webhooks."""
@@ -269,7 +270,7 @@ class AsyncWebsetWebhooksClient(WebsetsAsyncBaseClient):
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
         """
         response = await self.request("/v0/webhooks", data=params, **extra)
-        return Webhook.model_validate(response)
+        return parse_response(Webhook, response)
 
     async def get(self, id: str, **extra: Unpack[ExtraRequestOptions]) -> Webhook:
         """Get a Webhook by ID.
@@ -278,7 +279,7 @@ class AsyncWebsetWebhooksClient(WebsetsAsyncBaseClient):
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
         """
         response = await self.request(f"/v0/webhooks/{id}", method="GET", **extra)
-        return Webhook.model_validate(response)
+        return parse_response(Webhook, response)
 
     async def list(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> ListWebhooksResponse:
         """List all Webhooks.
@@ -288,7 +289,7 @@ class AsyncWebsetWebhooksClient(WebsetsAsyncBaseClient):
         """
         params = {k: v for k, v in {"cursor": cursor, "limit": limit}.items() if v is not None}
         response = await self.request("/v0/webhooks", params=params, method="GET", **extra)
-        return ListWebhooksResponse.model_validate(response)
+        return parse_response(ListWebhooksResponse, response)
 
     async def update(self, id: str, params: Union[Dict[str, Any], UpdateWebhookParameters], **extra: Unpack[ExtraRequestOptions]) -> Webhook:
         """Update a Webhook.
@@ -297,7 +298,7 @@ class AsyncWebsetWebhooksClient(WebsetsAsyncBaseClient):
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
         """
         response = await self.request(f"/v0/webhooks/{id}", data=params, method="PATCH", **extra)
-        return Webhook.model_validate(response)
+        return parse_response(Webhook, response)
 
     async def delete(self, id: str, **extra: Unpack[ExtraRequestOptions]) -> Webhook:
         """Delete a Webhook.
@@ -306,7 +307,7 @@ class AsyncWebsetWebhooksClient(WebsetsAsyncBaseClient):
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
         """
         response = await self.request(f"/v0/webhooks/{id}", method="DELETE", **extra)
-        return Webhook.model_validate(response)
+        return parse_response(Webhook, response)
 
     async def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[Webhook]:
         """Iterate through all Webhooks, handling pagination automatically.

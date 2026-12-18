@@ -188,13 +188,19 @@ def paginate(
     """
     while True:
         response = fetch_page(cursor, extra)
+        items = getattr(response, "data", None)
+        if not isinstance(items, list):
+            raise TypeError(
+                f"Expected paginated response.data to be a list, got {type(items).__name__}"
+            )
         # A plain loop, not `yield from`: a value sent to the listing is
         # ignored, as a generator's own loop ignores it.
-        for item in response.data:
+        for item in items:
             yield item
-        if not response.has_more or not response.next_cursor:
+        next_cursor = getattr(response, "next_cursor", None)
+        if not getattr(response, "has_more", False) or not next_cursor:
             return
-        cursor = response.next_cursor
+        cursor = next_cursor
         extra = options_for_next_page(extra)
 
 
@@ -206,11 +212,17 @@ async def apaginate(
     """`paginate` for an async page fetch."""
     while True:
         response = await fetch_page(cursor, extra)
-        for item in response.data:
+        items = getattr(response, "data", None)
+        if not isinstance(items, list):
+            raise TypeError(
+                f"Expected paginated response.data to be a list, got {type(items).__name__}"
+            )
+        for item in items:
             yield item
-        if not response.has_more or not response.next_cursor:
+        next_cursor = getattr(response, "next_cursor", None)
+        if not getattr(response, "has_more", False) or not next_cursor:
             return
-        cursor = response.next_cursor
+        cursor = next_cursor
         extra = options_for_next_page(extra)
 
 

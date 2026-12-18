@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Dict, Any, Union
 from typing_extensions import Unpack
 
+from ..._response import parse_response
 from ..types import (
     CreateEnrichmentParameters,
     UpdateEnrichmentParameters,
@@ -30,7 +31,7 @@ class WebsetEnrichmentsClient(WebsetsBaseClient):
             WebsetEnrichment: The created enrichment.
         """
         response = self.request(f"/v0/websets/{webset_id}/enrichments", data=params, **extra)
-        return WebsetEnrichment.model_validate(response)
+        return parse_response(WebsetEnrichment, response)
 
     def get(self, webset_id: str, id: str, **extra: Unpack[ExtraRequestOptions]) -> WebsetEnrichment:
         """Get an Enrichment by ID.
@@ -44,7 +45,7 @@ class WebsetEnrichmentsClient(WebsetsBaseClient):
             WebsetEnrichment: The retrieved enrichment.
         """
         response = self.request(f"/v0/websets/{webset_id}/enrichments/{id}", method="GET", **extra)
-        return WebsetEnrichment.model_validate(response)
+        return parse_response(WebsetEnrichment, response)
 
     def update(self, webset_id: str, id: str, params: Union[Dict[str, Any], UpdateEnrichmentParameters], **extra: Unpack[ExtraRequestOptions]) -> WebsetEnrichment:
         """Update an Enrichment.
@@ -59,7 +60,7 @@ class WebsetEnrichmentsClient(WebsetsBaseClient):
             WebsetEnrichment: The updated enrichment.
         """
         response = self.request(f"/v0/websets/{webset_id}/enrichments/{id}", data=params, method="PATCH", **extra)
-        return WebsetEnrichment.model_validate(response)
+        return parse_response(WebsetEnrichment, response)
 
     def delete(self, webset_id: str, id: str, **extra: Unpack[ExtraRequestOptions]) -> WebsetEnrichment:
         """Delete an Enrichment.
@@ -73,7 +74,7 @@ class WebsetEnrichmentsClient(WebsetsBaseClient):
             WebsetEnrichment: The deleted enrichment.
         """
         response = self.request(f"/v0/websets/{webset_id}/enrichments/{id}", method="DELETE", **extra)
-        return WebsetEnrichment.model_validate(response)
+        return parse_response(WebsetEnrichment, response)
 
     def cancel(self, webset_id: str, id: str, **extra: Unpack[ExtraRequestOptions]) -> WebsetEnrichment:
         """Cancel a running Enrichment.
@@ -87,7 +88,7 @@ class WebsetEnrichmentsClient(WebsetsBaseClient):
             WebsetEnrichment: The canceled enrichment.
         """
         response = self.request(f"/v0/websets/{webset_id}/enrichments/{id}/cancel", method="POST", **extra)
-        return WebsetEnrichment.model_validate(response)
+        return parse_response(WebsetEnrichment, response)
 
 
 class AsyncWebsetEnrichmentsClient(WebsetsAsyncBaseClient):
@@ -108,7 +109,7 @@ class AsyncWebsetEnrichmentsClient(WebsetsAsyncBaseClient):
             WebsetEnrichment: The created enrichment.
         """
         response = await self.request(f"/v0/websets/{webset_id}/enrichments", data=params, **extra)
-        return WebsetEnrichment.model_validate(response)
+        return parse_response(WebsetEnrichment, response)
 
     async def get(self, webset_id: str, id: str, **extra: Unpack[ExtraRequestOptions]) -> WebsetEnrichment:
         """Get an Enrichment by ID.
@@ -122,7 +123,7 @@ class AsyncWebsetEnrichmentsClient(WebsetsAsyncBaseClient):
             WebsetEnrichment: The retrieved enrichment.
         """
         response = await self.request(f"/v0/websets/{webset_id}/enrichments/{id}", method="GET", **extra)
-        return WebsetEnrichment.model_validate(response)
+        return parse_response(WebsetEnrichment, response)
 
     async def update(self, webset_id: str, id: str, params: Union[Dict[str, Any], UpdateEnrichmentParameters], **extra: Unpack[ExtraRequestOptions]) -> WebsetEnrichment:
         """Update an Enrichment.
@@ -137,7 +138,7 @@ class AsyncWebsetEnrichmentsClient(WebsetsAsyncBaseClient):
             WebsetEnrichment: The updated enrichment.
         """
         response = await self.request(f"/v0/websets/{webset_id}/enrichments/{id}", data=params, method="PATCH", **extra)
-        return WebsetEnrichment.model_validate(response)
+        return parse_response(WebsetEnrichment, response)
 
     async def delete(self, webset_id: str, id: str, **extra: Unpack[ExtraRequestOptions]) -> WebsetEnrichment:
         """Delete an Enrichment.
@@ -151,7 +152,7 @@ class AsyncWebsetEnrichmentsClient(WebsetsAsyncBaseClient):
             WebsetEnrichment: The deleted enrichment.
         """
         response = await self.request(f"/v0/websets/{webset_id}/enrichments/{id}", method="DELETE", **extra)
-        return WebsetEnrichment.model_validate(response)
+        return parse_response(WebsetEnrichment, response)
 
     async def cancel(self, webset_id: str, id: str, **extra: Unpack[ExtraRequestOptions]) -> WebsetEnrichment:
         """Cancel a running Enrichment.
@@ -165,4 +166,4 @@ class AsyncWebsetEnrichmentsClient(WebsetsAsyncBaseClient):
             WebsetEnrichment: The canceled enrichment.
         """
         response = await self.request(f"/v0/websets/{webset_id}/enrichments/{id}/cancel", method="POST", **extra)
-        return WebsetEnrichment.model_validate(response) 
+        return parse_response(WebsetEnrichment, response) 

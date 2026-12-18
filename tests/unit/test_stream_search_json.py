@@ -101,7 +101,7 @@ class _Server:
                 self.wfile.write(rest)
                 self.wfile.flush()
 
-            def log_message(self, *args):
+            def log_message(self, format: str, *args: object) -> None:
                 pass
 
         self._http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -214,9 +214,11 @@ async def test_reports_the_warnings_once_at_the_calling_line(server, client):
         "[exa] POST /search IGNORED_FIELD at /startCrawlDate: "
         "startCrawlDate is no longer supported and is ignored. Remove it from the request."
     ]
-    assert issued[0].message.request_id == "req-json-1"
+    msg = issued[0].message
+    assert isinstance(msg, ExaWarning)
+    assert msg.request_id == "req-json-1"
     assert issued[0].filename == __file__
-    assert chunks[1].warnings == [issued[0].message.warning]
+    assert chunks[1].warnings == [msg.warning]
 
 
 def test_reports_the_warnings_before_the_first_chunk(server):

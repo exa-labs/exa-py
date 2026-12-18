@@ -30,7 +30,7 @@ def ignored(field: str) -> dict:
 
 
 def search_payload(*items: dict, request_id: str = "req-1") -> dict:
-    payload = {
+    payload: dict[str, object] = {
         "results": [{"url": "http://example.com", "id": "1", "title": "Example"}],
     }
     if request_id:

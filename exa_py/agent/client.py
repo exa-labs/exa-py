@@ -8,6 +8,7 @@ from typing import (
     Dict,
     Generator,
     Iterator,
+    List,
     Literal,
     Optional,
     Sequence,
@@ -15,12 +16,13 @@ from typing import (
     Union,
     overload,
 )
-from typing_extensions import Unpack
+from typing_extensions import TypeIs, Unpack
 
 from pydantic import BaseModel
 
 from exa_py.utils import _convert_schema_input
 
+from .._response import parse_response
 from .base import AgentBaseClient
 from .betas import headers_for_betas as _headers_for_betas
 from .monitors.client import AgentMonitorsClient
@@ -48,7 +50,7 @@ _DEFAULT_CREATE_AND_WAIT_TIMEOUT_MS = 120000
 _TERMINAL_RUN_STATUSES = {"completed", "failed", "cancelled"}
 
 
-def _is_pydantic_model(schema: Any) -> bool:
+def _is_pydantic_model(schema: Any) -> TypeIs[Type[BaseModel]]:
     try:
         return isinstance(schema, type) and issubclass(schema, BaseModel)
     except TypeError:
@@ -73,8 +75,9 @@ def _build_create_payload(
     budget: Optional[Union[Dict[str, Any], AgentBudget]] = None,
     previous_run_id: Optional[str] = None,
     metadata: Optional[Dict[str, Any]] = None,
-    data_sources: Optional[list[AgentDataSource]] = None,
+    data_sources: Optional[List[AgentDataSource]] = None,
     user_identifier: Optional[str] = None,
+    browse: Optional[bool] = None,
 ) -> Dict[str, Any]:
     schema = (
         _convert_schema_input(output_schema)
@@ -97,6 +100,7 @@ def _build_create_payload(
         metadata=metadata,
         data_sources=data_sources,
         user_identifier=user_identifier,
+        browse=browse,
     ).model_dump(by_alias=True, exclude_none=True)
 
 
@@ -135,7 +139,7 @@ class AgentRunEventsClient(AgentBaseClient):
         """
         params = self.build_pagination_params(cursor, limit)
         response = self.request(f"/{run_id}/events", method="GET", params=params, **extra)
-        return ListAgentRunEventsResponse.model_validate(response)
+        return parse_response(ListAgentRunEventsResponse, response)
 
 
 class AgentRunsClient(AgentBaseClient):
@@ -159,8 +163,9 @@ class AgentRunsClient(AgentBaseClient):
         budget: Optional[Union[Dict[str, Any], AgentBudget]] = None,
         previous_run_id: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
-        data_sources: Optional[list[AgentDataSource]] = None,
+        data_sources: Optional[List[AgentDataSource]] = None,
         user_identifier: Optional[str] = None,
+        browse: Optional[bool] = None,
         stream: Literal[False] = False,
         **extra: Unpack[ExtraRequestOptions],
     ) -> AgentRun: ...
@@ -177,8 +182,9 @@ class AgentRunsClient(AgentBaseClient):
         budget: Optional[Union[Dict[str, Any], AgentBudget]] = None,
         previous_run_id: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
-        data_sources: Optional[list[AgentDataSource]] = None,
+        data_sources: Optional[List[AgentDataSource]] = None,
         user_identifier: Optional[str] = None,
+        browse: Optional[bool] = None,
         stream: Literal[True] = True,
         **extra: Unpack[ExtraRequestOptions],
     ) -> Generator[AgentEvent, None, None]: ...
@@ -194,8 +200,9 @@ class AgentRunsClient(AgentBaseClient):
         budget: Optional[Union[Dict[str, Any], AgentBudget]] = None,
         previous_run_id: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
-        data_sources: Optional[list[AgentDataSource]] = None,
+        data_sources: Optional[List[AgentDataSource]] = None,
         user_identifier: Optional[str] = None,
+        browse: Optional[bool] = None,
         stream: bool = False,
         **extra: Unpack[ExtraRequestOptions],
     ) -> Union[AgentRun, Generator[AgentEvent, None, None]]:
@@ -220,6 +227,8 @@ class AgentRunsClient(AgentBaseClient):
                 your team has Zero Data Retention enabled. Does not affect results. A
                 follow-up run (``previous_run_id``) that omits it inherits the
                 identifier of the run it continues.
+            browse: ``True`` lets the Agent use a cloud browser during the run.
+                Off by default. Only ``auto`` and ``ultra`` effort browse.
             stream: Whether to stream server-sent Agent events instead of returning a run.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
@@ -247,12 +256,14 @@ class AgentRunsClient(AgentBaseClient):
             metadata=metadata,
             data_sources=data_sources,
             user_identifier=user_identifier,
+            browse=browse,
         )
 
         response = self.request("", method="POST", data=payload, stream=stream, **extra)
         if stream:
+            assert not isinstance(response, dict)
             return stream_agent_events(response)
-        return AgentRun.model_validate(response)
+        return parse_response(AgentRun, response)
 
     def get(self, run_id: str, **extra: Unpack[ExtraRequestOptions]) -> AgentRun:
         """Get an Agent run by ID.
@@ -273,7 +284,7 @@ class AgentRunsClient(AgentBaseClient):
             print(run.status)
         """
         response = self.request(f"/{run_id}", method="GET", **extra)
-        return AgentRun.model_validate(response)
+        return parse_response(AgentRun, response)
 
     def list(
         self,
@@ -302,7 +313,7 @@ class AgentRunsClient(AgentBaseClient):
         """
         params = self.build_pagination_params(cursor, limit)
         response = self.request("", method="GET", params=params, **extra)
-        return ListAgentRunsResponse.model_validate(response)
+        return parse_response(ListAgentRunsResponse, response)
 
     def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[AgentRun]:
         """Iterate through all Agent runs, handling pagination automatically.
@@ -329,7 +340,7 @@ class AgentRunsClient(AgentBaseClient):
             cursor,
         )
 
-    def get_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> list[AgentRun]:
+    def get_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> List[AgentRun]:
         """Collect all Agent runs into a list.
 
         Args:
@@ -369,7 +380,7 @@ class AgentRunsClient(AgentBaseClient):
             print(run.status)
         """
         response = self.request(f"/{run_id}/cancel", method="POST", **extra)
-        return AgentRun.model_validate(response)
+        return parse_response(AgentRun, response)
 
     def stop(self, run_id: str, **extra: Unpack[ExtraRequestOptions]) -> AgentRun:
         """Stop a running Agent run, completing it early with the results gathered so far.
@@ -388,7 +399,7 @@ class AgentRunsClient(AgentBaseClient):
             print(run.stop_reason)
         """
         response = self.request(f"/{run_id}/stop", method="POST", **extra)
-        return AgentRun.model_validate(response)
+        return parse_response(AgentRun, response)
 
     def delete(self, run_id: str, **extra: Unpack[ExtraRequestOptions]) -> DeletedAgentRun:
         """Delete an Agent run.
@@ -409,7 +420,7 @@ class AgentRunsClient(AgentBaseClient):
             print(deleted.deleted)
         """
         response = self.request(f"/{run_id}", method="DELETE", **extra)
-        return DeletedAgentRun.model_validate(response)
+        return parse_response(DeletedAgentRun, response)
 
     def poll_until_finished(
         self,
@@ -464,8 +475,9 @@ class AgentRunsClient(AgentBaseClient):
         budget: Optional[Union[Dict[str, Any], AgentBudget]] = None,
         previous_run_id: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
-        data_sources: Optional[list[AgentDataSource]] = None,
+        data_sources: Optional[List[AgentDataSource]] = None,
         user_identifier: Optional[str] = None,
+        browse: Optional[bool] = None,
         poll_interval: int = _DEFAULT_POLL_INTERVAL_MS,
         timeout_ms: int = _DEFAULT_CREATE_AND_WAIT_TIMEOUT_MS,
         **extra: Unpack[ExtraRequestOptions],
@@ -491,6 +503,8 @@ class AgentRunsClient(AgentBaseClient):
                 your team has Zero Data Retention enabled. Does not affect results. A
                 follow-up run (``previous_run_id``) that omits it inherits the
                 identifier of the run it continues.
+            browse: ``True`` lets the Agent use a cloud browser during the run.
+                Off by default. Only ``auto`` and ``ultra`` effort browse.
             poll_interval: Delay between polls in milliseconds.
             timeout_ms: Maximum time to wait in milliseconds.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
@@ -520,6 +534,7 @@ class AgentRunsClient(AgentBaseClient):
             metadata=metadata,
             data_sources=data_sources,
             user_identifier=user_identifier,
+            browse=browse,
             **extra,
         )
         terminal_run = self.poll_until_finished(
@@ -551,13 +566,13 @@ class AgentBetaRunEventsClient(AgentRunEventsClient):
             headers=_headers_for_betas(betas),
             **extra,
         )
-        return ListAgentRunEventsResponse.model_validate(response)
+        return parse_response(ListAgentRunEventsResponse, response)
 
 
 class AgentBetaRunsClient(AgentRunsClient):
     """Deprecated compatibility wrapper for Agent runs."""
 
-    events: AgentBetaRunEventsClient
+    events: AgentBetaRunEventsClient  # pyrefly: ignore[bad-override-mutable-attribute]
 
     def __init__(self, client: Any):
         super().__init__(client)
@@ -576,8 +591,9 @@ class AgentBetaRunsClient(AgentRunsClient):
         budget: Optional[Union[Dict[str, Any], AgentBudget]] = None,
         previous_run_id: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
-        data_sources: Optional[list[AgentDataSource]] = None,
+        data_sources: Optional[List[AgentDataSource]] = None,
         user_identifier: Optional[str] = None,
+        browse: Optional[bool] = None,
         stream: Literal[False] = False,
         **extra: Unpack[ExtraRequestOptions],
     ) -> AgentRun: ...
@@ -595,8 +611,9 @@ class AgentBetaRunsClient(AgentRunsClient):
         budget: Optional[Union[Dict[str, Any], AgentBudget]] = None,
         previous_run_id: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
-        data_sources: Optional[list[AgentDataSource]] = None,
+        data_sources: Optional[List[AgentDataSource]] = None,
         user_identifier: Optional[str] = None,
+        browse: Optional[bool] = None,
         stream: Literal[True] = True,
         **extra: Unpack[ExtraRequestOptions],
     ) -> Generator[AgentEvent, None, None]: ...
@@ -613,8 +630,9 @@ class AgentBetaRunsClient(AgentRunsClient):
         budget: Optional[Union[Dict[str, Any], AgentBudget]] = None,
         previous_run_id: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
-        data_sources: Optional[list[AgentDataSource]] = None,
+        data_sources: Optional[List[AgentDataSource]] = None,
         user_identifier: Optional[str] = None,
+        browse: Optional[bool] = None,
         stream: bool = False,
         **extra: Unpack[ExtraRequestOptions],
     ) -> Union[AgentRun, Generator[AgentEvent, None, None]]:
@@ -629,6 +647,7 @@ class AgentBetaRunsClient(AgentRunsClient):
             metadata=metadata,
             data_sources=data_sources,
             user_identifier=user_identifier,
+            browse=browse,
         )
         response = self.request(
             "",
@@ -639,15 +658,16 @@ class AgentBetaRunsClient(AgentRunsClient):
             **extra,
         )
         if stream:
+            assert not isinstance(response, dict)
             return stream_agent_events(response)
-        return AgentRun.model_validate(response)
+        return parse_response(AgentRun, response)
 
     def get(self, run_id: str, *, betas: Optional[Sequence[str]] = None, **extra: Unpack[ExtraRequestOptions]) -> AgentRun:
         response = self.request(
             f"/{run_id}", method="GET", headers=_headers_for_betas(betas),
             **extra,
         )
-        return AgentRun.model_validate(response)
+        return parse_response(AgentRun, response)
 
     def list(
         self,
@@ -662,7 +682,7 @@ class AgentBetaRunsClient(AgentRunsClient):
             "", method="GET", params=params, headers=_headers_for_betas(betas),
             **extra,
         )
-        return ListAgentRunsResponse.model_validate(response)
+        return parse_response(ListAgentRunsResponse, response)
 
     def list_all(
         self, *, cursor: Optional[str] = None, betas: Optional[Sequence[str]] = None, limit: Optional[int] = None,
@@ -677,7 +697,7 @@ class AgentBetaRunsClient(AgentRunsClient):
     def get_all(
         self, *, cursor: Optional[str] = None, betas: Optional[Sequence[str]] = None, limit: Optional[int] = None,
         **extra: Unpack[ExtraRequestOptions],
-    ) -> list[AgentRun]:
+    ) -> List[AgentRun]:
         return list(self.list_all(betas=betas, limit=limit, cursor=cursor, **extra))
 
     def cancel(self, run_id: str, *, betas: Optional[Sequence[str]] = None, **extra: Unpack[ExtraRequestOptions]) -> AgentRun:
@@ -685,7 +705,7 @@ class AgentBetaRunsClient(AgentRunsClient):
             f"/{run_id}/cancel", method="POST", headers=_headers_for_betas(betas),
             **extra,
         )
-        return AgentRun.model_validate(response)
+        return parse_response(AgentRun, response)
 
     def stop(self, run_id: str, *, betas: Optional[Sequence[str]] = None, **extra: Unpack[ExtraRequestOptions]) -> AgentRun:
         response = self.request(
@@ -696,7 +716,7 @@ class AgentBetaRunsClient(AgentRunsClient):
             ),
             **extra,
         )
-        return AgentRun.model_validate(response)
+        return parse_response(AgentRun, response)
 
     def delete(
         self, run_id: str, *, betas: Optional[Sequence[str]] = None,
@@ -706,7 +726,7 @@ class AgentBetaRunsClient(AgentRunsClient):
             f"/{run_id}", method="DELETE", headers=_headers_for_betas(betas),
             **extra,
         )
-        return DeletedAgentRun.model_validate(response)
+        return parse_response(DeletedAgentRun, response)
 
     def poll_until_finished(
         self,
@@ -744,8 +764,9 @@ class AgentBetaRunsClient(AgentRunsClient):
         budget: Optional[Union[Dict[str, Any], AgentBudget]] = None,
         previous_run_id: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
-        data_sources: Optional[list[AgentDataSource]] = None,
+        data_sources: Optional[List[AgentDataSource]] = None,
         user_identifier: Optional[str] = None,
+        browse: Optional[bool] = None,
         poll_interval: int = _DEFAULT_POLL_INTERVAL_MS,
         timeout_ms: int = _DEFAULT_CREATE_AND_WAIT_TIMEOUT_MS,
         **extra: Unpack[ExtraRequestOptions],
@@ -762,6 +783,7 @@ class AgentBetaRunsClient(AgentRunsClient):
             metadata=metadata,
             data_sources=data_sources,
             user_identifier=user_identifier,
+            browse=browse,
             **extra,
         )
         terminal_run = self.poll_until_finished(
@@ -786,7 +808,7 @@ class AgentNamespace:
 class AgentBetaNamespace(AgentNamespace):
     """Synchronous beta Agent namespace."""
 
-    runs: AgentBetaRunsClient
+    runs: AgentBetaRunsClient  # pyrefly: ignore[bad-override-mutable-attribute]
     monitors: AgentMonitorsClient
 
     def __init__(self, client: Any):

@@ -25,7 +25,7 @@ def result(**kwargs):
 
 def test_openai_tool_is_wire_safe_and_has_query_and_objective_schema(monkeypatch):
     exa = Exa("test")
-    exa.search = lambda query, **kwargs: response(result(highlights=["A fact"]))
+    setattr(exa, "search", lambda query, **kwargs: response(result(highlights=["A fact"])))
     tool = exa.openai.web_search()
 
     assert list(tool) == ["type", "function"]
@@ -65,7 +65,7 @@ def test_web_search_forwards_objective_only_when_provided():
         seen.append(kwargs)
         return response(result(highlights=["x"]))
 
-    exa.search = search
+    setattr(exa, "search", search)
     tool = exa.tools.web_search()
 
     tool.run({"query": "q", "objective": "Compare H100 pricing for a cost report"})
@@ -103,7 +103,7 @@ def test_model_objective_overrides_configured_objective():
         seen.append(kwargs)
         return response(result(highlights=["x"]))
 
-    exa.search = search
+    setattr(exa, "search", search)
     tool = exa.anthropic.web_search(objective="Configured goal")
 
     tool.run({"query": "q", "objective": "Model goal"})
@@ -122,7 +122,7 @@ async def test_async_web_search_forwards_objective_only_when_provided():
         seen.append(kwargs)
         return response(result(highlights=["x"]))
 
-    exa.search = search
+    setattr(exa, "search", search)
     tool = exa.tools.web_search()
 
     await tool.run({"query": "q", "objective": "Compare H100 pricing"})
@@ -159,7 +159,7 @@ def test_search_defaults_and_configured_options(monkeypatch):
         seen.update(kwargs)
         return response(result(highlights=["x"]))
 
-    exa.search = search
+    setattr(exa, "search", search)
     exa.openai.web_search(num_results=4, type="auto").run({"query": "q"})
     assert seen["num_results"] == 4
     assert seen["type"] == "auto"
@@ -174,7 +174,7 @@ def test_explicit_content_limits():
         seen.update(kwargs)
         return response(result(highlights=["x"]))
 
-    exa.search = search
+    setattr(exa, "search", search)
     tool = exa.openai.web_search(
         num_results=2,
         contents={"highlights": {"max_characters": 5000}},
@@ -185,16 +185,16 @@ def test_explicit_content_limits():
 
 def test_model_visible_errors():
     exa = Exa("test")
-    exa.search = lambda query, **kwargs: response(
+    setattr(exa, "search", lambda query, **kwargs: response(
         result(title="Long", highlights=["x" * 200])
-    )
+    ))
     tool = exa.tools.web_search()
     assert "x" * 200 in tool.run({"query": "q"})
     assert tool.execute({"query": "q"}).results[0].title == "Long"
 
     assert "Error:" in tool.run("bad")
 
-    exa.search = lambda query, **kwargs: (_ for _ in ()).throw(ValueError("upstream"))
+    setattr(exa, "search", lambda query, **kwargs: (_ for _ in ()).throw(ValueError("upstream")))
     assert tool.run({"query": "q"}) == "Error: upstream"
 
 
@@ -206,7 +206,7 @@ def test_handlers_parallel_calls_and_unknown_tools():
         calls.append(query)
         return response(result(highlights=[query]))
 
-    exa.search = search
+    setattr(exa, "search", search)
     tool = exa.openai.web_search()
     message = {
         "tool_calls": [
@@ -240,7 +240,7 @@ def test_handlers_parallel_calls_and_unknown_tools():
 
 def test_custom_name_and_description_propagate():
     exa = Exa("test")
-    exa.search = lambda query, **kwargs: response(result(highlights=["custom hit"]))
+    setattr(exa, "search", lambda query, **kwargs: response(result(highlights=["custom hit"])))
 
     chat_tool = exa.openai.web_search(name="exa_web_search", description="Exa search")
     assert chat_tool["function"]["name"] == "exa_web_search"
@@ -302,7 +302,7 @@ def test_custom_name_and_description_not_passed_to_search():
         seen["kwargs"] = kwargs
         return response(result(highlights=["x"]))
 
-    exa.search = search
+    setattr(exa, "search", search)
     tool = exa.anthropic.web_search(
         name="exa_web_search",
         description="Exa search",
@@ -327,7 +327,7 @@ def test_differently_named_tools_coexist():
         requests.append((query, kwargs))
         return response(result(highlights=[query]))
 
-    exa.search = search
+    setattr(exa, "search", search)
     exa.openai.web_search()
     exa.openai.web_search(name="news_search", category="news", num_results=3)
 
@@ -356,7 +356,7 @@ def test_differently_named_tools_coexist():
 
 def test_unknown_tool_calls_produce_error_outputs():
     exa = Exa("test")
-    exa.search = lambda query, **kwargs: response(result(highlights=["ok"]))
+    setattr(exa, "search", lambda query, **kwargs: response(result(highlights=["ok"])))
     exa.openai.web_search()
 
     chat_outputs = exa.openai.handle_tool_calls(
@@ -391,7 +391,7 @@ def test_unknown_tool_calls_produce_error_outputs():
 
 def test_responses_and_anthropic_tools():
     exa = Exa("test")
-    exa.search = lambda query, **kwargs: response(result(highlights=["ok"]))
+    setattr(exa, "search", lambda query, **kwargs: response(result(highlights=["ok"])))
     responses_tool = exa.openai.responses.web_search()
     assert responses_tool["type"] == "function"
     assert responses_tool.definition == dict(responses_tool)
@@ -428,7 +428,7 @@ async def test_async_tools_and_handlers():
     async def search(query, **kwargs):
         return response(result(highlights=[query]))
 
-    exa.search = search
+    setattr(exa, "search", search)
     tool = exa.openai.web_search()
     assert isinstance(tool, dict)
     assert await tool.run({"query": "q"})
@@ -484,7 +484,7 @@ def test_contents_tool_is_wire_safe_and_takes_urls():
         seen["kwargs"] = kwargs
         return response(result(text="Page text"))
 
-    exa.get_contents = get_contents
+    setattr(exa, "get_contents", get_contents)
     tool = exa.openai.get_contents()
 
     assert list(tool) == ["type", "function"]
@@ -508,7 +508,7 @@ def test_contents_passes_urls_and_options_through():
         seen["kwargs"] = kwargs
         return response(result(summary="A summary"))
 
-    exa.get_contents = get_contents
+    setattr(exa, "get_contents", get_contents)
     tool = exa.tools.get_contents(
         name="read_pages",
         description="Read pages",
@@ -526,21 +526,117 @@ def test_contents_passes_urls_and_options_through():
 
 def test_contents_reports_empty_and_failed_results():
     exa = Exa("test")
-    exa.get_contents = lambda urls, **kwargs: response()
+    setattr(exa, "get_contents", lambda urls, **kwargs: response())
     tool = exa.tools.get_contents()
     assert tool.run({"urls": ["https://example.com"]}) == "No contents found."
     assert "Error:" in tool.run({"urls": "not-a-list"})
 
-    exa.get_contents = lambda urls, **kwargs: (_ for _ in ()).throw(
+    setattr(exa, "get_contents", lambda urls, **kwargs: (_ for _ in ()).throw(
         ValueError("upstream")
-    )
+    ))
     assert tool.run({"urls": ["https://example.com"]}) == "Error: upstream"
+
+
+def status(url, tag=None):
+    if tag is None:
+        return SimpleNamespace(id=url, status="success", source="cached", error=None)
+    return SimpleNamespace(
+        id=url,
+        status="error",
+        source=None,
+        error=SimpleNamespace(tag=tag, http_status_code=None),
+    )
+
+
+def test_contents_tells_the_model_which_urls_failed_and_what_each_failure_means():
+    exa = Exa("test")
+    setattr(exa, "get_contents", lambda urls, **kwargs: SimpleNamespace(
+        results=[result(url="https://ok.example", text="Page text")],
+        statuses=[
+            status("https://ok.example"),
+            status("https://gone.example", "CRAWL_NOT_FOUND"),
+            status("https://blocked.example", "SOURCE_NOT_AVAILABLE"),
+            status("https://other.example", "CRAWL_UNKNOWN_ERROR"),
+        ],
+    ))
+    output = exa.tools.get_contents().run({"urls": ["https://ok.example"]})
+
+    assert "Text: Page text" in output
+    assert output.split("\n")[-3:] == [
+        "Error fetching https://gone.example: CRAWL_NOT_FOUND. "
+        "Exa could not retrieve the page at this URL. Do not retry it; search for another URL or source.",
+        "Error fetching https://blocked.example: SOURCE_NOT_AVAILABLE. "
+        "Exa could not fetch this page: the site blocked or restricted access, "
+        "or the fetch was stopped. Retrying will not help; use another source.",
+        "Error fetching https://other.example: CRAWL_UNKNOWN_ERROR",
+    ]
+
+
+def test_contents_reports_only_the_failures_when_no_url_was_read():
+    exa = Exa("test")
+    setattr(exa, "get_contents", lambda urls, **kwargs: SimpleNamespace(
+        results=[],
+        statuses=[status("https://slow.example", "CRAWL_LIVECRAWL_TIMEOUT")],
+    ))
+    output = exa.tools.get_contents().run({"urls": ["https://slow.example"]})
+
+    assert output == (
+        "Error fetching https://slow.example: CRAWL_LIVECRAWL_TIMEOUT. "
+        "Fetching the page timed out. One retry may work; otherwise use another source."
+    )
+
+
+def test_contents_names_the_http_status_of_a_failure_without_a_tag():
+    exa = Exa("test")
+    setattr(exa, "get_contents", lambda urls, **kwargs: SimpleNamespace(
+        results=[],
+        statuses=[
+            SimpleNamespace(
+                id="https://gone.example",
+                status="error",
+                source=None,
+                error=SimpleNamespace(tag=None, http_status_code=404),
+            ),
+            SimpleNamespace(id="https://odd.example", status="error", source=None, error=None),
+        ],
+    ))
+    output = exa.tools.get_contents().run({"urls": ["https://gone.example"]})
+
+    assert output.split("\n") == [
+        "Error fetching https://gone.example: HTTP 404. Exa could not retrieve the page "
+        "at this URL. Do not retry it; search for another URL or source.",
+        "Error fetching https://odd.example: UNKNOWN_ERROR",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("tag", "meaning"),
+    [
+        ("CRAWL_HTTP_410", "Exa could not retrieve the page at this URL."),
+        ("CRAWL_HTTP_429", "The site is limiting requests. Retrying now will not help"),
+        ("CRAWL_HTTP_401", "This page needs a login."),
+        ("CRAWL_EMPTY_CONTENT", "Exa could not get readable text from this page"),
+        ("CRAWL_REDIRECT_LOOP", "Retrying will not help; use another URL or source."),
+        ("CRAWL_NETWORK_ERROR", "One retry may work"),
+        ("CRAWL_HTTP_502", "One retry may work"),
+    ],
+)
+def test_contents_tells_the_model_what_a_failure_means_for_its_next_step(tag, meaning):
+    exa = Exa("test")
+    setattr(exa, "get_contents", lambda urls, **kwargs: SimpleNamespace(
+        results=[],
+        statuses=[status("https://failed.example", tag)],
+    ))
+    output = exa.tools.get_contents().run({"urls": ["https://failed.example"]})
+
+    assert output.startswith(f"Error fetching https://failed.example: {tag}. ")
+    assert meaning in output
 
 
 def test_contents_and_search_tools_coexist_across_providers():
     exa = Exa("test")
-    exa.search = lambda query, **kwargs: response(result(highlights=["a fact"]))
-    exa.get_contents = lambda urls, **kwargs: response(result(text="Page text"))
+    setattr(exa, "search", lambda query, **kwargs: response(result(highlights=["a fact"])))
+    setattr(exa, "get_contents", lambda urls, **kwargs: response(result(text="Page text")))
     exa.openai.web_search()
     exa.openai.get_contents()
 
@@ -596,7 +692,7 @@ async def test_async_contents_tools_and_handlers():
         seen["urls"] = urls
         return response(result(text="Page text"))
 
-    exa.get_contents = get_contents
+    setattr(exa, "get_contents", get_contents)
     tool = exa.openai.get_contents()
     assert "Text: Page text" in await tool.run({"urls": ["https://example.com"]})
     assert seen["urls"] == ["https://example.com"]
@@ -729,10 +825,10 @@ def test_web_search_leads_output_with_one_note_line_per_notice():
 
 def test_web_search_shows_notices_when_there_are_no_results():
     exa = Exa("test")
-    exa.search = lambda query, **kwargs: SimpleNamespace(
+    setattr(exa, "search", lambda query, **kwargs: SimpleNamespace(
         results=[],
         notices=[SearchNotice(code="RESTRICTIONS_RELAXED", path="/query", message=RELAXED_NOTICE)],
-    )
+    ))
 
     assert exa.tools.web_search().run({"query": "news"}) == (
         f"Note: {RELAXED_NOTICE}\n\nNo search results found."
@@ -760,7 +856,7 @@ async def test_async_web_search_shows_notices_and_leaves_out_warnings():
             warnings=[SimpleNamespace(**IGNORED_WARNING)],
         )
 
-    exa.search = search
+    setattr(exa, "search", search)
     output = await exa.openai.web_search().run({"query": "news"})
 
     assert output.startswith(f"Note: {RELAXED_NOTICE}\n\nTitle: Example")

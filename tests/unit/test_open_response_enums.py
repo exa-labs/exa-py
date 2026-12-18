@@ -17,6 +17,7 @@ them. So are the few response sets that are closed by definition, listed in
 
 from __future__ import annotations
 
+import ast
 import enum
 import importlib
 import inspect
@@ -24,6 +25,7 @@ import pkgutil
 import re
 import types
 import typing
+from pathlib import Path
 from typing import Any, Dict, Iterator, List, Tuple, Type
 
 import pydantic
@@ -174,11 +176,16 @@ def _aliases(model: Type[pydantic.BaseModel], *, required: bool = False) -> set:
     return {f.alias or n for n, f in model.model_fields.items() if f.is_required() or not required}
 
 
+def _any_typed(model: Type[pydantic.BaseModel]) -> set:
+    return {f.alias or n for n, f in model.model_fields.items() if f.annotation is Any}
+
+
 def test_every_unknown_fallback_declares_the_fields_its_variants_share():
     """A field every known variant has is on the fallback too, and required where they all require it.
 
     Otherwise reading it off the union (``item.properties.url``,
     ``event.created_at``) stops type-checking once the fallback joins the union.
+    A fallback field typed ``Any`` may default, since reading it type-checks either way.
     """
     gaps = []
     for model, field_name, field in _response_fields():
@@ -190,7 +197,107 @@ def test_every_unknown_fallback_declares_the_fields_its_variants_share():
             shared = set.intersection(*(_aliases(k) for k in known))
             shared_required = set.intersection(*(_aliases(k, required=True) for k in known))
             missing = sorted(shared - _aliases(fallback))
-            optional = sorted((shared_required - set(missing)) - _aliases(fallback, required=True))
+            optional = sorted(
+                (shared_required - set(missing)) - _aliases(fallback, required=True) - _any_typed(fallback)
+            )
             if missing or optional:
                 gaps.append(f"{model}.{field_name} -> {fallback.__name__}: missing {missing}, optional {optional}")
     assert gaps == [], "Fallbacks lack fields their variants share:\n" + "\n".join(sorted(set(gaps)))
+
+
+def test_every_unknown_fallback_allows_extra_fields():
+    """Fallback models must keep unknown-variant fields instead of dropping them."""
+    dropping = sorted(
+        {
+            f"{model}.{field_name} -> {fallback.__name__}"
+            for model, field_name, field in _response_fields()
+            for members, metadata in _model_unions(field.annotation, tuple(field.metadata))
+            if _has_unknown_fallback(members, metadata)
+            for member in members
+            if _is_fallback(member)
+            for fallback in (typing.get_args(member)[0],)
+            if fallback.model_config.get("extra") != "allow"
+        }
+    )
+    assert dropping == [], (
+        "Unknown* fallback models must set extra='allow'. Found:\n" + "\n".join(dropping)
+    )
+
+
+DIRECT_VALIDATION_ALLOWLIST = {
+    ("_response.py", "_validate_fast", "model_validate", "tp"),
+    ("_response.py", "_validate_fast", "validate_python", "adapter"),
+    ("_response.py", "parse_response", "model_validate", "model"),
+    ("_response.py", "parse_union_response", "validate_python", "adapter"),
+    ("agent/client.py", "_build_create_payload", "model_validate", "AgentInput"),
+    ("agent/monitors/client.py", "_serialize_entities", "model_validate", "AgentMonitorEntityParam"),
+    ("agent/monitors/client.py", "_serialize_fields", "model_validate", "AgentMonitorFieldParam"),
+    ("research/utils.py", "parse_research_event", "model_validate", "model_class"),
+    ("tools.py", "_ToolSpec.parse_args", "model_validate", "self.input_model"),
+    ("websets/core/base.py", "_WebsetsRequestPreparation._prepare_data", "model_validate", "model_class"),
+    ("websets/imports/client.py", "AsyncImportsClient.create", "model_validate", "CreateImportParameters"),
+    ("websets/imports/client.py", "ImportsClient.create", "model_validate", "CreateImportParameters"),
+}
+"""Only the lenient response helper, request-body/tool validations, and the retired
+research event parser (which catches ValidationError) may call strict Pydantic validation."""
+
+_VALIDATION_ATTRS = frozenset(
+    {"model_validate", "validate_python", "model_validate_json", "validate_json"}
+)
+
+
+def test_client_responses_use_lenient_parser():
+    """Every API response path goes through exa_py._response instead of strict validation."""
+    root = Path(exa_py.__file__).resolve().parent
+    response_model_names = {m.__name__ for m in MODELS if not _is_request_model(m)}
+    found_validations = set()
+    direct_constructors = []
+
+    class _Visitor(ast.NodeVisitor):
+        def __init__(self, rel: str) -> None:
+            self.rel = rel
+            self.scope: List[str] = []
+            self.is_client_or_utils = rel.endswith("client.py") or rel.endswith("utils.py")
+
+        def visit_ClassDef(self, node: ast.ClassDef) -> None:
+            self.scope.append(node.name)
+            self.generic_visit(node)
+            self.scope.pop()
+
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            self.scope.append(node.name)
+            self.generic_visit(node)
+            self.scope.pop()
+
+        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+            self.scope.append(node.name)
+            self.generic_visit(node)
+            self.scope.pop()
+
+        def visit_Call(self, node: ast.Call) -> None:
+            if isinstance(node.func, ast.Attribute) and node.func.attr in _VALIDATION_ATTRS:
+                found_validations.add(
+                    (self.rel, ".".join(self.scope), node.func.attr, ast.unparse(node.func.value))
+                )
+            elif (
+                self.is_client_or_utils
+                and isinstance(node.func, ast.Name)
+                and node.func.id in response_model_names
+            ):
+                direct_constructors.append(f"{self.rel}:{node.lineno} ({'.'.join(self.scope)}): {node.func.id}(...)")
+            self.generic_visit(node)
+
+    for path in sorted(root.rglob("*.py")):
+        rel = path.relative_to(root).as_posix()
+        _Visitor(rel).visit(ast.parse(path.read_text(), filename=str(path)))
+
+    assert found_validations == DIRECT_VALIDATION_ALLOWLIST, (
+        "API response parsers must use exa_py._response.parse_response / parse_union_response "
+        "so undocumented server drift does not raise ValidationError.\n"
+        f"Unexpected: {sorted(found_validations - DIRECT_VALIDATION_ALLOWLIST)}\n"
+        f"Missing: {sorted(DIRECT_VALIDATION_ALLOWLIST - found_validations)}"
+    )
+    assert direct_constructors == [], (
+        "Client and SSE modules must use exa_py._response.parse_response instead of "
+        "calling response BaseModel constructors directly:\n" + "\n".join(direct_constructors)
+    )

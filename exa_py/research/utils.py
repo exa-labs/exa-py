@@ -108,10 +108,9 @@ def parse_sse_event_raw(event_lines: list[str]) -> Optional[Dict[str, Any]]:
                 # Some events might have non-JSON data
                 event_data = value
 
-    if event_name and event_data:
+    if event_name and isinstance(event_data, dict):
         # Add eventType to the data for consistency
-        if isinstance(event_data, dict):
-            event_data["eventType"] = event_name
+        event_data["eventType"] = event_name
         return event_data
 
     return None

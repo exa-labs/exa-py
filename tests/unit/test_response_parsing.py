@@ -2,9 +2,14 @@
 
 search, search_and_contents, get_contents, find_similar and find_similar_and_contents
 each return a SearchResponse of Result objects, on both Exa and AsyncExa. This
-pins every Result field and the response-level fields each endpoint keeps.
+pins every Result field, the response-level fields each endpoint keeps, and that a
+field the SDK does not declare stays readable.
 """
 
+import copy
+import dataclasses
+import pickle
+from typing import Any, Dict, List, Optional, get_type_hints
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -17,6 +22,9 @@ from exa_py.api import (
     CostDollars,
     DeepSearchOutput,
     Result,
+    ResultWithSummary,
+    ResultWithText,
+    ResultWithTextAndSummary,
     SearchNotice,
 )
 
@@ -42,6 +50,7 @@ RAW_RESULT = {
     "entities": [
         {"id": "company-1", "type": "company", "version": 1, "properties": {"name": "Acme"}}
     ],
+    "futureField": {"callerName": 1, "caller_name": 2},
 }
 
 RESPONSE = {
@@ -56,6 +65,7 @@ RESPONSE = {
     "notices": [{"code": "RESTRICTIONS_RELAXED", "path": "/query", "message": "relaxed"}],
     "statuses": [{"id": "https://example.com/a", "status": "success", "source": "cached"}],
     "requestId": "req-123",
+    "futureResponseField": "kept",
 }
 
 # Which response-level fields each endpoint reads from the payload.
@@ -75,6 +85,10 @@ EXPECTED_OPTIONAL = {
     "notices": [SearchNotice(code="RESTRICTIONS_RELAXED", path="/query", message="relaxed")],
     "statuses": [ContentStatus(id="https://example.com/a", status="success", source="cached")],
 }
+
+
+def test_subpage_type_matches_the_raw_dictionaries():
+    assert get_type_hints(Result)["subpages"] == Optional[List[Dict[str, Any]]]
 
 
 def assert_response(response, kept_fields):
@@ -100,10 +114,14 @@ def assert_response(response, kept_fields):
     assert result.summary == "A summary"
     assert result.highlights == ["a highlight"]
     assert result.highlight_scores == [0.9]
+    assert result.entities is not None
     assert len(result.entities) == 1
     assert isinstance(result.entities[0], CompanyEntity)
     assert result.entities[0].id == "company-1"
     assert result.entities[0].properties.name == "Acme"
+    # Only the field's own name is converted: keys inside its value can be the caller's data.
+    assert result.model_extra == {"future_field": {"callerName": 1, "caller_name": 2}}
+    assert result.future_field == {"callerName": 1, "caller_name": 2}
 
     assert response.resolved_search_type == "neural"
     assert response.auto_date == "2025-01-01"
@@ -112,6 +130,9 @@ def assert_response(response, kept_fields):
     assert response.request_id == "req-123"
     for field, expected in EXPECTED_OPTIONAL.items():
         assert getattr(response, field) == (expected if field in kept_fields else None), field
+    # A declared field an endpoint does not keep is not an undeclared one.
+    assert response.model_extra == {"future_response_field": "kept"}
+    assert response.future_response_field == "kept"
 
 
 @pytest.mark.parametrize(("method", "arg", "kept_fields"), ENDPOINTS)
@@ -149,3 +170,42 @@ def test_missing_optional_fields_parse_as_none(method, arg, kept_fields):
     assert response.warnings is None
     assert response.request_id is None
     assert response.statuses == ([] if "statuses" in kept_fields else None)
+    assert response.model_extra == {}
+    assert response.results[0].model_extra == {}
+    with pytest.raises(AttributeError):
+        response.results[0].future_field
+
+
+def test_undeclared_fields_survive_copying_and_asdict():
+    exa = Exa(API_KEY)
+    with patch.object(exa, "request", return_value=RESPONSE):
+        result = exa.search("a query").results[0]
+
+    assert copy.deepcopy(result) == result
+    assert pickle.loads(pickle.dumps(result)) == result
+    assert dataclasses.asdict(result)["model_extra"] == {
+        "future_field": {"callerName": 1, "caller_name": 2}
+    }
+
+
+def test_result_stored_before_model_extra_existed_still_reads():
+    stored = Result("https://example.com/a", "id-1")
+    del stored.__dict__["model_extra"]
+
+    assert stored.model_extra == {}
+    assert dataclasses.asdict(stored)["model_extra"] == {}
+
+
+@pytest.mark.parametrize("cls", [ResultWithText, ResultWithSummary, ResultWithTextAndSummary])
+def test_every_result_class_can_be_replaced(cls):
+    result = cls("https://example.com/a", "id-1", model_extra={"future_field": 1})
+
+    assert dataclasses.replace(result, title="New").future_field == 1
+
+
+def test_result_positional_arguments_keep_their_order():
+    result = Result("https://example.com/a", "id-1", "Title", 0.1, None, None, None, None,
+                    None, None, None, None, None, "Body text", "A summary")
+
+    assert (result.title, result.text, result.summary) == ("Title", "Body text", "A summary")
+    assert result.model_extra == {}

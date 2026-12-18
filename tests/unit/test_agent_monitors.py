@@ -528,4 +528,4 @@ async def test_async_request_accepts_202():
 
     result = await exa.async_request("/agent/monitors/backtest", data={})
 
-    assert result["status"] == "running"
+    assert isinstance(result, dict) and result["status"] == "running"
