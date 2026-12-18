@@ -22,7 +22,8 @@ the value of its variant's ``Literal`` tag field.
 from __future__ import annotations
 
 import typing
-from typing import Any, FrozenSet, Type
+from collections.abc import Mapping
+from typing import Any, FrozenSet, Optional, Type
 
 from pydantic import BaseModel, Discriminator
 
@@ -41,11 +42,15 @@ def _declared_tag(model: Type[BaseModel], field_name: str) -> str:
     return values[0]
 
 
-def tag_discriminator(field_name: str, *variants: Type[BaseModel]) -> Discriminator:
+def tag_discriminator(
+    field_name: str, *variants: Type[BaseModel], missing: Optional[str] = None
+) -> Discriminator:
     """Route a payload by its ``field_name`` tag: a tag one of ``variants`` declares, else ``UNKNOWN_TAG``.
 
     ``field_name`` is the Python attribute name. The wire alias is read from
     the first variant's field, so payloads using either name are routed.
+    A payload without the tag, or with a null tag, is routed as ``missing``
+    when it is given.
     """
     known: FrozenSet[str] = frozenset(
         _declared_tag(variant, field_name) for variant in variants
@@ -53,10 +58,12 @@ def tag_discriminator(field_name: str, *variants: Type[BaseModel]) -> Discrimina
     alias = variants[0].model_fields[field_name].alias or field_name
 
     def discriminate(value: Any) -> str:
-        if isinstance(value, dict):
+        if isinstance(value, Mapping):
             tag = value.get(alias, value.get(field_name))
         else:
             tag = getattr(value, field_name, None)
-        return tag if tag in known else UNKNOWN_TAG
+        if tag is None:
+            tag = missing
+        return tag if isinstance(tag, str) and tag in known else UNKNOWN_TAG
 
     return Discriminator(discriminate)

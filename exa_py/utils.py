@@ -1,6 +1,6 @@
 import importlib.metadata
 import json
-from typing import TYPE_CHECKING, Any, Optional, Union
+from typing import TYPE_CHECKING, Any, Literal, Optional, Union
 from openai.types.chat import ChatCompletion
 
 from pydantic import BaseModel
@@ -59,7 +59,7 @@ class ExaOpenAICompletion(ChatCompletion):
 
     def __init__(
         self,
-        exa_result: Optional["SearchResponse[ResultWithText]"],
+        exa_result: Optional["SearchResponse[Any]"],
         id,
         choices,
         created,
@@ -82,7 +82,7 @@ class ExaOpenAICompletion(ChatCompletion):
     @classmethod
     def from_completion(
         cls,
-        exa_result: Optional["SearchResponse[ResultWithText]"],
+        exa_result: Optional["SearchResponse[Any]"],
         completion: ChatCompletion,
     ):
         return cls(
@@ -108,7 +108,7 @@ _ANNOTATION_KEYWORDS = frozenset(
 class InlineJsonSchemaGenerator(GenerateJsonSchema):
     """Custom JSON schema generator that inlines all schemas without creating $defs references."""
 
-    def generate(self, schema, mode="validation"):
+    def generate(self, schema, mode: Literal["validation", "serialization"] = "validation"):
         """Generate JSON schema normally, then post-process to inline all refs."""
         # Let Pydantic do its normal thing first
         result = super().generate(schema, mode)
@@ -206,7 +206,7 @@ def _get_package_version() -> str:
         try:
             import tomllib  # Python 3.11+
         except ImportError:
-            import tomli as tomllib  # fallback for older versions
+            import tomli as tomllib  # pyrefly: ignore[missing-import]  # fallback for Python <3.11
 
         import os
 

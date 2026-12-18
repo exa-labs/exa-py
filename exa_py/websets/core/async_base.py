@@ -13,7 +13,7 @@ class WebsetsAsyncBaseClient(_WebsetsRequestPreparation):
 
     async def request(self, endpoint: str, data: Optional[Union[Dict[str, Any], ExaBaseModel, str]] = None, 
                 method: str = "POST", params: Optional[Dict[str, Any]] = None,
-                headers: Optional[Dict[str, str]] = None, options: Optional[Dict[str, Any]] = None, **extra: Unpack[ExtraRequestOptions]) -> Dict[str, Any]:
+                headers: Optional[Dict[str, str]] = None, options: Optional[Union[Dict[str, Any], ExaBaseModel]] = None, **extra: Unpack[ExtraRequestOptions]) -> Dict[str, Any]:
         """Make an async request to the Exa API.
         
         Args:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -124,8 +124,102 @@ def _format_response(response: Any) -> str:
     return "\n".join(notes) + "\n\n" + text
 
 
+_NOT_FOUND = (
+    "Exa could not retrieve the page at this URL. "
+    "Do not retry it; search for another URL or source."
+)
+_TIMED_OUT = "Fetching the page timed out. One retry may work; otherwise use another source."
+_BLOCKED = (
+    "Exa could not fetch this page: the site blocked or restricted access, "
+    "or the fetch was stopped. Retrying will not help; use another source."
+)
+_LOGIN = "This page needs a login. Retrying will not help; use another source."
+_RATE_LIMITED = (
+    "The site is limiting requests. "
+    "Retrying now will not help; try again later or use another source."
+)
+_UNREADABLE = (
+    "Exa could not get readable text from this page, as happens with search pages, "
+    "app pages and videos. Use a different URL for this content."
+)
+_BROKEN_SITE = (
+    "The site's redirects or security certificate are broken. "
+    "Retrying will not help; use another URL or source."
+)
+_UNREACHABLE = (
+    "The site could not be reached or returned a server error. "
+    "One retry may work; otherwise use another source."
+)
+
+# What a failed page read means for the model's next step, by error tag. Without it
+# a model reads a missing page, a blocked one and a slow one the same way, and
+# retries or gives up at random.
+_CONTENTS_ERROR_MEANINGS = {
+    "CRAWL_NOT_FOUND": _NOT_FOUND,
+    "ENTITY_NOT_FOUND": _NOT_FOUND,
+    "CRAWL_TIMEOUT": _TIMED_OUT,
+    "CRAWL_LIVECRAWL_TIMEOUT": _TIMED_OUT,
+    "SOURCE_NOT_AVAILABLE": _BLOCKED,
+    "CRAWL_MODERATED_SEXUAL": _BLOCKED,
+    "CRAWL_MODERATED_GAMBLING": _BLOCKED,
+    "CRAWL_EMPTY_CONTENT": _UNREADABLE,
+    "CRAWL_UNEXPECTED_CONTENT_TYPE": _UNREADABLE,
+    "CRAWL_HTML_TOO_LARGE": _UNREADABLE,
+    "CRAWL_RESPONSE_CONVERSION_ERROR": _UNREADABLE,
+    "CRAWL_SSL_ERROR": _BROKEN_SITE,
+    "CRAWL_REDIRECT_LOOP": _BROKEN_SITE,
+    "CRAWL_NETWORK_ERROR": _UNREACHABLE,
+}
+
+
+def _contents_error_meaning(tag: str) -> Optional[str]:
+    code = tag.removeprefix("CRAWL_HTTP_")
+    if code == tag or not (len(code) == 3 and code.isdigit()):
+        return _CONTENTS_ERROR_MEANINGS.get(tag)
+    status = int(code)
+    if status in (404, 410):
+        return _NOT_FOUND
+    if status == 408:
+        return _TIMED_OUT
+    if status == 401:
+        return _LOGIN
+    if status == 403:
+        return _BLOCKED
+    if status == 429:
+        return _RATE_LIMITED
+    if status >= 500:
+        return _UNREACHABLE
+    return None
+
+
+def _format_contents_errors(response: Any) -> list[str]:
+    lines = []
+    for status in _value(response, "statuses") or []:
+        if _value(status, "status") != "error":
+            continue
+        error = _value(status, "error")
+        tag = _value(error, "tag")
+        code = _value(error, "http_status_code")
+        if tag:
+            meaning = _contents_error_meaning(tag)
+        elif isinstance(code, int):
+            # Without a tag, show the HTTP status and read its meaning from it.
+            tag = f"HTTP {code}"
+            meaning = _contents_error_meaning(f"CRAWL_HTTP_{code}")
+        else:
+            tag = "UNKNOWN_ERROR"
+            meaning = None
+        line = f"Error fetching {_value(status, 'id')}: {tag}"
+        lines.append(f"{line}. {meaning}" if meaning else line)
+    return lines
+
+
 def _format_contents_response(response: Any) -> str:
-    return _format_results(response, "No contents found.")
+    errors = _format_contents_errors(response)
+    if not errors:
+        return _format_results(response, "No contents found.")
+    text = _format_results(response, "")
+    return "\n\n".join(part for part in (text, "\n".join(errors)) if part)
 
 
 def _schema(model: type[BaseModel]) -> dict[str, Any]:
@@ -241,7 +335,7 @@ class _AsyncToolSpec(_ToolSpec):
         """
         return await self._execute(self.parse_args(args))
 
-    async def run(self, args: Any) -> str:
+    async def run(self, args: Any) -> str:  # pyrefly: ignore[bad-override]
         """Execute and format an asynchronous tool call.
 
         Args:
@@ -267,7 +361,7 @@ class _ToolRegistry:
     def register(self, tool: _ToolSpec) -> None:
         self._tools[tool.name] = tool
 
-    def resolve(self, tools: Optional[list[_ToolSpec]]) -> dict[str, _ToolSpec]:
+    def resolve(self, tools: Optional[Sequence[Any]]) -> dict[str, _ToolSpec]:
         if tools is None:
             return dict(self._tools)
         resolved = {}
@@ -283,7 +377,7 @@ class _ToolRegistry:
 class _OpenAIToolBase(dict):
     """A wire-safe OpenAI tool dictionary with an executable handle."""
 
-    def __init__(self, definition: dict[str, Any], spec: _ToolSpec):
+    def __init__(self, definition: dict[str, Any], spec: Any):
         super().__init__(definition)
         self.name = spec.name
         self.description = spec.description
@@ -427,7 +521,7 @@ class ToolNamespace:
 
 
 class OpenAINamespace(ToolNamespace):
-    def web_search(self, **kwargs: Any) -> OpenAITool:
+    def web_search(self, **kwargs: Any) -> OpenAITool:  # pyrefly: ignore[bad-override]
         """Create an OpenAI Chat Completions web search tool.
 
         Defaults to ``type="auto"`` and ``contents={"highlights": True}``.
@@ -438,7 +532,7 @@ class OpenAINamespace(ToolNamespace):
         spec = super().web_search(**kwargs)
         return _openai_tool(spec)
 
-    def get_contents(self, **kwargs: Any) -> OpenAITool:
+    def get_contents(self, **kwargs: Any) -> OpenAITool:  # pyrefly: ignore[bad-override]
         """Create an OpenAI Chat Completions contents tool.
 
         Args:
@@ -453,7 +547,7 @@ class OpenAINamespace(ToolNamespace):
         return _openai_tool(super().get_contents(**kwargs))
 
     def handle_tool_calls(
-        self, message: Any, tools: Optional[list[_ToolSpec]] = None
+        self, message: Any, tools: Optional[Sequence[Any]] = None
     ) -> list[dict[str, Any]]:
         """Handle either Chat Completions or Responses tool calls.
 
@@ -474,7 +568,7 @@ class OpenAINamespace(ToolNamespace):
         return self._handle_chat_tool_calls(message, tools)
 
     def _handle_chat_tool_calls(
-        self, assistant_message: Any, tools: Optional[list[_ToolSpec]] = None
+        self, assistant_message: Any, tools: Optional[Sequence[Any]] = None
     ) -> list[dict[str, str]]:
         """Convert OpenAI Chat Completions tool calls to tool messages.
 
@@ -508,7 +602,7 @@ class OpenAINamespace(ToolNamespace):
         return messages
 
     async def handle_tool_calls_async(
-        self, assistant_message: Any, tools: Optional[list[_ToolSpec]] = None
+        self, assistant_message: Any, tools: Optional[Sequence[Any]] = None
     ) -> list[dict[str, str]]:
         registry = self._registry.resolve(tools)
         calls = _value(assistant_message, "tool_calls", []) or []
@@ -538,10 +632,10 @@ class OpenAINamespace(ToolNamespace):
 
 
 class OpenAIResponsesNamespace(ToolNamespace):
-    def web_search(self, **kwargs: Any) -> OpenAIResponsesTool:
+    def web_search(self, **kwargs: Any) -> OpenAIResponsesTool:  # pyrefly: ignore[bad-override]
         return _responses_tool(super().web_search(**kwargs))
 
-    def get_contents(self, **kwargs: Any) -> OpenAIResponsesTool:
+    def get_contents(self, **kwargs: Any) -> OpenAIResponsesTool:  # pyrefly: ignore[bad-override]
         """Create an OpenAI Responses contents tool.
 
         Args:
@@ -556,7 +650,7 @@ class OpenAIResponsesNamespace(ToolNamespace):
         return _responses_tool(super().get_contents(**kwargs))
 
     def handle_tool_calls(
-        self, response_or_items: Any, tools: Optional[list[_ToolSpec]] = None
+        self, response_or_items: Any, tools: Optional[Sequence[Any]] = None
     ) -> list[dict[str, str]]:
         """Convert OpenAI Responses function calls to output items.
 
@@ -598,7 +692,7 @@ class OpenAIResponsesNamespace(ToolNamespace):
         return outputs
 
     async def handle_tool_calls_async(
-        self, response_or_items: Any, tools: Optional[list[_ToolSpec]] = None
+        self, response_or_items: Any, tools: Optional[Sequence[Any]] = None
     ) -> list[dict[str, str]]:
         registry = self._registry.resolve(tools)
         items = (
@@ -648,7 +742,7 @@ class AnthropicNamespace(ToolNamespace):
         return _anthropic_tool(super().get_contents(**kwargs), False)
 
     def handle_tool_use(
-        self, message: Any, tools: Optional[list[_ToolSpec]] = None
+        self, message: Any, tools: Optional[Sequence[Any]] = None
     ) -> list[dict[str, Any]]:
         """Convert Anthropic tool-use blocks to tool-result blocks.
 
@@ -684,7 +778,7 @@ class AnthropicNamespace(ToolNamespace):
         return results
 
     async def handle_tool_use_async(
-        self, message: Any, tools: Optional[list[_ToolSpec]] = None
+        self, message: Any, tools: Optional[Sequence[Any]] = None
     ) -> list[dict[str, Any]]:
         registry = self._registry.resolve(tools)
         blocks = [
@@ -745,19 +839,19 @@ class AsyncToolNamespace(ToolNamespace):
 class AsyncOpenAINamespace(OpenAINamespace, AsyncToolNamespace):
     """OpenAI tool namespace for ``AsyncExa``."""
 
-    def web_search(self, **kwargs: Any) -> AsyncOpenAITool:
+    def web_search(self, **kwargs: Any) -> AsyncOpenAITool:  # pyrefly: ignore[bad-override]
         return _openai_tool(
             _create_web_search(self._exa, self._registry, True, kwargs), asynchronous=True
         )
 
-    def get_contents(self, **kwargs: Any) -> AsyncOpenAITool:
+    def get_contents(self, **kwargs: Any) -> AsyncOpenAITool:  # pyrefly: ignore[bad-override]
         return _openai_tool(
             _create_get_contents(self._exa, self._registry, True, kwargs),
             asynchronous=True,
         )
 
-    async def handle_tool_calls(
-        self, message: Any, tools: Optional[list[_ToolSpec]] = None
+    async def handle_tool_calls(  # pyrefly: ignore[bad-override]
+        self, message: Any, tools: Optional[Sequence[Any]] = None
     ) -> list[dict[str, Any]]:
         """Asynchronously convert Chat Completions tool calls to tool messages.
 
@@ -784,20 +878,20 @@ class AsyncOpenAINamespace(OpenAINamespace, AsyncToolNamespace):
 class AsyncOpenAIResponsesNamespace(OpenAIResponsesNamespace, AsyncToolNamespace):
     """OpenAI Responses tool namespace for ``AsyncExa``."""
 
-    def web_search(self, **kwargs: Any) -> AsyncOpenAIResponsesTool:
+    def web_search(self, **kwargs: Any) -> AsyncOpenAIResponsesTool:  # pyrefly: ignore[bad-override]
         return _responses_tool(
             _create_web_search(self._exa, self._registry, True, kwargs),
             asynchronous=True,
         )
 
-    def get_contents(self, **kwargs: Any) -> AsyncOpenAIResponsesTool:
+    def get_contents(self, **kwargs: Any) -> AsyncOpenAIResponsesTool:  # pyrefly: ignore[bad-override]
         return _responses_tool(
             _create_get_contents(self._exa, self._registry, True, kwargs),
             asynchronous=True,
         )
 
-    async def handle_tool_calls(
-        self, response_or_items: Any, tools: Optional[list[_ToolSpec]] = None
+    async def handle_tool_calls(  # pyrefly: ignore[bad-override]
+        self, response_or_items: Any, tools: Optional[Sequence[Any]] = None
     ) -> list[dict[str, str]]:
         """Asynchronously convert Responses function calls to output items.
 
@@ -828,8 +922,8 @@ class AsyncAnthropicNamespace(AnthropicNamespace, AsyncToolNamespace):
             _create_get_contents(self._exa, self._registry, True, kwargs), True
         )
 
-    async def handle_tool_use(
-        self, message: Any, tools: Optional[list[_ToolSpec]] = None
+    async def handle_tool_use(  # pyrefly: ignore[bad-override]
+        self, message: Any, tools: Optional[Sequence[Any]] = None
     ) -> list[dict[str, Any]]:
         """Asynchronously convert Anthropic tool-use blocks to results.
 
@@ -849,7 +943,7 @@ class AsyncAnthropicNamespace(AnthropicNamespace, AsyncToolNamespace):
 
 def _create_web_search(
     exa: Any, registry: _ToolRegistry, asynchronous: bool, kwargs: dict[str, Any]
-) -> _ToolSpec:
+) -> Any:
     config = dict(kwargs)
     name = config.pop("name", "web_search")
     description = config.pop("description", DEFAULT_WEB_SEARCH_DESCRIPTION)
@@ -894,7 +988,7 @@ def _create_web_search(
 
 def _create_get_contents(
     exa: Any, registry: _ToolRegistry, asynchronous: bool, kwargs: dict[str, Any]
-) -> _ToolSpec:
+) -> Any:
     config = dict(kwargs)
     name = config.pop("name", "get_contents")
     description = config.pop("description", DEFAULT_GET_CONTENTS_DESCRIPTION)
@@ -916,7 +1010,7 @@ def _create_get_contents(
     )
 
 
-def _openai_tool(spec: _ToolSpec, asynchronous: bool = False) -> OpenAITool:
+def _openai_tool(spec: Any, asynchronous: bool = False) -> Any:
     tool_class = AsyncOpenAITool if asynchronous else OpenAITool
     return tool_class(
         {
@@ -932,8 +1026,8 @@ def _openai_tool(spec: _ToolSpec, asynchronous: bool = False) -> OpenAITool:
 
 
 def _responses_tool(
-    spec: _ToolSpec, asynchronous: bool = False
-) -> OpenAIResponsesTool:
+    spec: Any, asynchronous: bool = False
+) -> Any:
     tool_class = AsyncOpenAIResponsesTool if asynchronous else OpenAIResponsesTool
     return tool_class(
         {
@@ -950,7 +1044,7 @@ def _responses_tool(
 class _AnthropicToolBase(dict):
     """A wire-safe Anthropic tool dictionary with an executable handle."""
 
-    def __init__(self, spec: _ToolSpec):
+    def __init__(self, spec: Any):
         super().__init__(
             {
                 "name": spec.name,

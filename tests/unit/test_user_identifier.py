@@ -110,7 +110,7 @@ def test_find_similar_and_contents_rejects_user_identifier():
     with patch.object(exa, "request", return_value=SEARCH_RESPONSE) as mock_request:
         with pytest.warns(DeprecationWarning):
             with pytest.raises(ValueError, match="user_identifier"):
-                exa.find_similar_and_contents(
+                exa.find_similar_and_contents(  # pyrefly: ignore[no-matching-overload]
                     "https://example.com", user_identifier=USER_IDENTIFIER
                 )
 
@@ -291,6 +291,7 @@ async def test_async_agent_run_create_sends_user_identifier():
 
     await runs.create(query="Find companies.", user_identifier=USER_IDENTIFIER)
 
+    assert client.async_request.await_args is not None
     assert client.async_request.await_args.kwargs["data"] == {
         "query": "Find companies.",
         "userIdentifier": USER_IDENTIFIER,

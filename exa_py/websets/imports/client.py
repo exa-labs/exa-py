@@ -11,6 +11,7 @@ from typing import Any, AsyncIterator, Dict, Iterator, List, Optional, Union
 from typing_extensions import Unpack
 from pathlib import Path
 
+from ..._response import parse_response
 from ..types import (
     CreateImportParameters,
     CreateImportResponse,
@@ -87,6 +88,7 @@ class ImportsClient(WebsetsBaseClient):
             CreateImportResponse: If csv_data is None (traditional usage with upload URL).
             Import: If csv_data is provided (uploaded and processing).
         """
+        csv_content: Optional[str] = None
         if csv_data is not None:
             if isinstance(csv_data, (str, Path)) and os.path.isfile(csv_data):
                 with open(csv_data, 'r', encoding='utf-8') as f:
@@ -122,14 +124,19 @@ class ImportsClient(WebsetsBaseClient):
                     params = CreateImportParameters.model_validate(params_dict)
         
         response = self.request("/v0/imports", data=params, **extra)
-        import_response = CreateImportResponse.model_validate(response)
+        import_response = parse_response(CreateImportResponse, response)
         
-        if csv_data is None:
+        if csv_content is None:
             return import_response
         
-        _upload_csv(import_response.upload_url, csv_content, self._client.timeout)
+        upload_url = getattr(import_response, "upload_url", None)
+        import_id = getattr(import_response, "id", None)
+        if not upload_url or not isinstance(import_id, str) or not import_id:
+            raise ValueError("Import creation response is missing upload_url or id")
         
-        return self.get(import_response.id, **extra)
+        _upload_csv(upload_url, csv_content, self._client.timeout)
+        
+        return self.get(import_id, **extra)
 
     def get(self, import_id: str, **extra: Unpack[ExtraRequestOptions]) -> Import:
         """Get a specific import.
@@ -142,7 +149,7 @@ class ImportsClient(WebsetsBaseClient):
             Import: The retrieved import.
         """
         response = self.request(f"/v0/imports/{import_id}", method="GET", **extra)
-        return Import.model_validate(response)
+        return parse_response(Import, response)
 
     def list(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> ListImportsResponse:
         """List all imports.
@@ -164,7 +171,7 @@ class ImportsClient(WebsetsBaseClient):
             if v is not None
         }
         response = self.request("/v0/imports", params=params, method="GET", **extra)
-        return ListImportsResponse.model_validate(response)
+        return parse_response(ListImportsResponse, response)
 
     def update(self, import_id: str, params: Union[Dict[str, Any], UpdateImport], **extra: Unpack[ExtraRequestOptions]) -> Import:
         """Update an import configuration.
@@ -178,7 +185,7 @@ class ImportsClient(WebsetsBaseClient):
             Import: The updated import.
         """
         response = self.request(f"/v0/imports/{import_id}", data=params, method="PATCH", **extra)
-        return Import.model_validate(response)
+        return parse_response(Import, response)
 
     def delete(self, import_id: str, **extra: Unpack[ExtraRequestOptions]) -> Import:
         """Delete an import.
@@ -191,7 +198,7 @@ class ImportsClient(WebsetsBaseClient):
             Import: The deleted import.
         """
         response = self.request(f"/v0/imports/{import_id}", method="DELETE", **extra)
-        return Import.model_validate(response)
+        return parse_response(Import, response)
 
     def wait_until_completed(self, import_id: str, *, timeout: int = 1800, poll_interval: int = 5, **extra: Unpack[ExtraRequestOptions]) -> Import:
         """Wait until an import is completed or failed.
@@ -294,6 +301,7 @@ class AsyncImportsClient(WebsetsAsyncBaseClient):
             CreateImportResponse: If csv_data is None (traditional usage with upload URL).
             Import: If csv_data is provided (uploaded and processing).
         """
+        csv_content: Optional[str] = None
         if csv_data is not None:
             if isinstance(csv_data, (str, Path)) and os.path.isfile(csv_data):
                 # Use synchronous file reading for simplicity (file reading is typically fast)
@@ -330,14 +338,19 @@ class AsyncImportsClient(WebsetsAsyncBaseClient):
                     params = CreateImportParameters.model_validate(params_dict)
         
         response = await self.request("/v0/imports", data=params, **extra)
-        import_response = CreateImportResponse.model_validate(response)
+        import_response = parse_response(CreateImportResponse, response)
         
-        if csv_data is None:
+        if csv_content is None:
             return import_response
         
-        await _async_upload_csv(import_response.upload_url, csv_content, self._client.timeout)
+        upload_url = getattr(import_response, "upload_url", None)
+        import_id = getattr(import_response, "id", None)
+        if not upload_url or not isinstance(import_id, str) or not import_id:
+            raise ValueError("Import creation response is missing upload_url or id")
         
-        return await self.get(import_response.id, **extra)
+        await _async_upload_csv(upload_url, csv_content, self._client.timeout)
+        
+        return await self.get(import_id, **extra)
 
     async def get(self, import_id: str, **extra: Unpack[ExtraRequestOptions]) -> Import:
         """Get a specific import.
@@ -350,7 +363,7 @@ class AsyncImportsClient(WebsetsAsyncBaseClient):
             Import: The retrieved import.
         """
         response = await self.request(f"/v0/imports/{import_id}", method="GET", **extra)
-        return Import.model_validate(response)
+        return parse_response(Import, response)
 
     async def list(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> ListImportsResponse:
         """List all imports.
@@ -372,7 +385,7 @@ class AsyncImportsClient(WebsetsAsyncBaseClient):
             if v is not None
         }
         response = await self.request("/v0/imports", params=params, method="GET", **extra)
-        return ListImportsResponse.model_validate(response)
+        return parse_response(ListImportsResponse, response)
 
     async def update(self, import_id: str, params: Union[Dict[str, Any], UpdateImport], **extra: Unpack[ExtraRequestOptions]) -> Import:
         """Update an import configuration.
@@ -386,7 +399,7 @@ class AsyncImportsClient(WebsetsAsyncBaseClient):
             Import: The updated import.
         """
         response = await self.request(f"/v0/imports/{import_id}", data=params, method="PATCH", **extra)
-        return Import.model_validate(response)
+        return parse_response(Import, response)
 
     async def delete(self, import_id: str, **extra: Unpack[ExtraRequestOptions]) -> Import:
         """Delete an import.
@@ -399,7 +412,7 @@ class AsyncImportsClient(WebsetsAsyncBaseClient):
             Import: The deleted import.
         """
         response = await self.request(f"/v0/imports/{import_id}", method="DELETE", **extra)
-        return Import.model_validate(response)
+        return parse_response(Import, response)
 
     async def wait_until_completed(self, import_id: str, *, timeout: int = 1800, poll_interval: int = 5, **extra: Unpack[ExtraRequestOptions]) -> Import:
         """Wait until an import is completed or failed.

@@ -98,6 +98,7 @@ class TestParsePersonEntity:
         props = entities[0].properties
         assert props.first_name == "Ada"
         assert props.last_name == "Lovelace"
+        assert props.work_history is not None and props.work_history[0].company is not None
         assert props.work_history[0].company.name == "Analytical Engine"
         assert props.education_history == [
             EntityPersonPropertiesEducationHistoryEntry(

@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Optional, Iterator, AsyncIterator, List
 from typing_extensions import Unpack
 
+from ..._response import parse_response
 from ..types import (
     WebsetItem,
     ListWebsetItemResponse,
@@ -33,7 +34,7 @@ class WebsetItemsClient(WebsetsBaseClient):
         """
         params = {k: v for k, v in {"cursor": cursor, "limit": limit, "sourceId": source_id}.items() if v is not None}
         response = self.request(f"/v0/websets/{webset_id}/items", params=params, method="GET", **extra)
-        return ListWebsetItemResponse.model_validate(response)
+        return parse_response(ListWebsetItemResponse, response)
 
     def list_all(self, webset_id: str, *, cursor: Optional[str] = None, limit: Optional[int] = None, source_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[WebsetItem]:
         """Iterate through all Items in a Webset, handling pagination automatically.
@@ -83,7 +84,7 @@ class WebsetItemsClient(WebsetsBaseClient):
             WebsetItem: The retrieved item.
         """
         response = self.request(f"/v0/websets/{webset_id}/items/{id}", method="GET", **extra)
-        return WebsetItem.model_validate(response)
+        return parse_response(WebsetItem, response)
 
     def delete(self, webset_id: str, id: str, **extra: Unpack[ExtraRequestOptions]) -> WebsetItem:
         """Delete an Item.
@@ -97,7 +98,7 @@ class WebsetItemsClient(WebsetsBaseClient):
             WebsetItem: The deleted item.
         """
         response = self.request(f"/v0/websets/{webset_id}/items/{id}", method="DELETE", **extra)
-        return WebsetItem.model_validate(response)
+        return parse_response(WebsetItem, response)
 
 
 class AsyncWebsetItemsClient(WebsetsAsyncBaseClient):
@@ -122,7 +123,7 @@ class AsyncWebsetItemsClient(WebsetsAsyncBaseClient):
         """
         params = {k: v for k, v in {"cursor": cursor, "limit": limit, "sourceId": source_id}.items() if v is not None}
         response = await self.request(f"/v0/websets/{webset_id}/items", params=params, method="GET", **extra)
-        return ListWebsetItemResponse.model_validate(response)
+        return parse_response(ListWebsetItemResponse, response)
 
     async def list_all(self, webset_id: str, *, cursor: Optional[str] = None, limit: Optional[int] = None, source_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[WebsetItem]:
         """Iterate through all Items in a Webset, handling pagination automatically.
@@ -173,7 +174,7 @@ class AsyncWebsetItemsClient(WebsetsAsyncBaseClient):
             WebsetItem: The retrieved item.
         """
         response = await self.request(f"/v0/websets/{webset_id}/items/{id}", method="GET", **extra)
-        return WebsetItem.model_validate(response)
+        return parse_response(WebsetItem, response)
 
     async def delete(self, webset_id: str, id: str, **extra: Unpack[ExtraRequestOptions]) -> WebsetItem:
         """Delete an Item.
@@ -187,4 +188,4 @@ class AsyncWebsetItemsClient(WebsetsAsyncBaseClient):
             WebsetItem: The deleted item.
         """
         response = await self.request(f"/v0/websets/{webset_id}/items/{id}", method="DELETE", **extra)
-        return WebsetItem.model_validate(response)      
+        return parse_response(WebsetItem, response)      

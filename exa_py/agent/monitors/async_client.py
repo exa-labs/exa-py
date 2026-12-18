@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any, AsyncIterator, Dict, Optional, Sequence
+from typing import Any, AsyncIterator, Dict, List, Optional, Sequence
 from typing_extensions import Unpack
 
+from ..._response import parse_response
 from .async_base import AsyncAgentMonitorsBaseClient
 from .client import (
     EntityInput,
@@ -75,7 +76,7 @@ class AsyncAgentMonitorEntitiesClient(AsyncAgentMonitorsBaseClient):
             f"/{monitor_id}/entities", betas=betas, method="POST", data=payload,
             **extra,
         )
-        return AgentMonitor.model_validate(response)
+        return parse_response(AgentMonitor, response)
 
     async def list(
         self,
@@ -116,7 +117,7 @@ class AsyncAgentMonitorEntitiesClient(AsyncAgentMonitorsBaseClient):
             f"/{monitor_id}/entities", betas=betas, method="GET", params=params,
             **extra,
         )
-        return ListAgentMonitorEntitiesResponse.model_validate(response)
+        return parse_response(ListAgentMonitorEntitiesResponse, response)
 
     async def list_all(
         self,
@@ -169,7 +170,7 @@ class AsyncAgentMonitorEntitiesClient(AsyncAgentMonitorsBaseClient):
         limit: Optional[int] = None,
         since: Optional[str] = None,
         **extra: Unpack[ExtraRequestOptions],
-    ) -> list[AgentMonitorEntityView]:
+    ) -> List[AgentMonitorEntityView]:
         """Collect all of a monitor's entities into a list.
 
         Args:
@@ -249,7 +250,7 @@ class AsyncAgentMonitorChangesClient(AsyncAgentMonitorsBaseClient):
             f"/{monitor_id}/changes", betas=betas, method="GET", params=params,
             **extra,
         )
-        return ListAgentMonitorChangesResponse.model_validate(response)
+        return parse_response(ListAgentMonitorChangesResponse, response)
 
     async def list_all(
         self,
@@ -302,7 +303,7 @@ class AsyncAgentMonitorChangesClient(AsyncAgentMonitorsBaseClient):
         limit: Optional[int] = None,
         since: Optional[str] = None,
         **extra: Unpack[ExtraRequestOptions],
-    ) -> list[AgentMonitorChange]:
+    ) -> List[AgentMonitorChange]:
         """Collect a monitor's change feed into a list.
 
         Args:
@@ -400,7 +401,7 @@ class AsyncAgentMonitorBacktestsClient(AsyncAgentMonitorsBaseClient):
             "/backtest", betas=betas, method="POST", data=payload,
             **extra,
         )
-        return AgentMonitorBacktest.model_validate(response)
+        return parse_response(AgentMonitorBacktest, response)
 
     async def get(
         self, backtest_id: str, *, betas: Sequence[str],
@@ -431,7 +432,7 @@ class AsyncAgentMonitorBacktestsClient(AsyncAgentMonitorsBaseClient):
             f"/backtest/{backtest_id}", betas=betas, method="GET",
             **extra,
         )
-        return AgentMonitorBacktest.model_validate(response)
+        return parse_response(AgentMonitorBacktest, response)
 
     async def poll_until_finished(
         self,
@@ -624,7 +625,7 @@ class AsyncAgentMonitorsClient(AsyncAgentMonitorsBaseClient):
             "", betas=betas, method="POST", data=payload, headers=headers,
             **extra,
         )
-        return AgentMonitor.model_validate(response)
+        return parse_response(AgentMonitor, response)
 
     async def get(self, monitor_id: str, *, betas: Sequence[str], **extra: Unpack[ExtraRequestOptions]) -> AgentMonitor:
         """Get an Agent Monitor by ID, including refresh progress.
@@ -647,7 +648,7 @@ class AsyncAgentMonitorsClient(AsyncAgentMonitorsBaseClient):
             print(monitor.status, monitor.refresh)
         """
         response = await self.request(f"/{monitor_id}", betas=betas, method="GET", **extra)
-        return AgentMonitor.model_validate(response)
+        return parse_response(AgentMonitor, response)
 
     async def list(
         self,
@@ -679,7 +680,7 @@ class AsyncAgentMonitorsClient(AsyncAgentMonitorsBaseClient):
         """
         params = self.build_pagination_params(cursor, limit)
         response = await self.request("", betas=betas, method="GET", params=params, **extra)
-        return ListAgentMonitorsResponse.model_validate(response)
+        return parse_response(ListAgentMonitorsResponse, response)
 
     async def list_all(
         self,
@@ -723,7 +724,7 @@ class AsyncAgentMonitorsClient(AsyncAgentMonitorsBaseClient):
         cursor: Optional[str] = None,
         limit: Optional[int] = None,
         **extra: Unpack[ExtraRequestOptions],
-    ) -> list[AgentMonitor]:
+    ) -> List[AgentMonitor]:
         """Collect all Agent Monitors into a list.
 
         Args:
@@ -773,4 +774,4 @@ class AsyncAgentMonitorsClient(AsyncAgentMonitorsBaseClient):
             print(deleted.deleted)
         """
         response = await self.request(f"/{monitor_id}", betas=betas, method="DELETE", **extra)
-        return DeletedAgentMonitor.model_validate(response)
+        return parse_response(DeletedAgentMonitor, response)

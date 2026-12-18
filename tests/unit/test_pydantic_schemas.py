@@ -100,15 +100,15 @@ class TestIntegrationMocking:
         }
         async_exa = AsyncExa("test_api_key")
 
-        mocker.patch.object(
-            async_exa, "async_request", new=AsyncMock(return_value=mock_response)
-        )
+        mock_req = AsyncMock(return_value=mock_response)
+        mocker.patch.object(async_exa, "async_request", new=mock_req)
 
         await async_exa.search(
             "test query", contents={"summary": {"schema": SnakeCaseModel}}
         )
 
-        payload = async_exa.async_request.call_args[0][1]
+        assert mock_req.call_args is not None
+        payload = mock_req.call_args[0][1]
         converted_schema = payload["contents"]["summary"]["schema"]
         assert isinstance(converted_schema, dict)
         assert converted_schema["type"] == "object"

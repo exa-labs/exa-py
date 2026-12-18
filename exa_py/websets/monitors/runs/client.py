@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing_extensions import Unpack
 
+from ...._response import parse_response
 from ...types import (
     MonitorRun,
     ListMonitorRunsResponse,
@@ -27,7 +28,7 @@ class MonitorRunsClient(WebsetsBaseClient):
             ListMonitorRunsResponse: List of monitor runs.
         """
         response = self.request(f"/v0/monitors/{monitor_id}/runs", method="GET", **extra)
-        return ListMonitorRunsResponse.model_validate(response)
+        return parse_response(ListMonitorRunsResponse, response)
 
     def get(self, monitor_id: str, run_id: str, **extra: Unpack[ExtraRequestOptions]) -> MonitorRun:
         """Get a specific monitor run.
@@ -41,7 +42,7 @@ class MonitorRunsClient(WebsetsBaseClient):
             MonitorRun: The monitor run details.
         """
         response = self.request(f"/v0/monitors/{monitor_id}/runs/{run_id}", method="GET", **extra)
-        return MonitorRun.model_validate(response)
+        return parse_response(MonitorRun, response)
 
 
 class AsyncMonitorRunsClient(WebsetsAsyncBaseClient):
@@ -57,7 +58,7 @@ class AsyncMonitorRunsClient(WebsetsAsyncBaseClient):
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
         """
         response = await self.request(f"/v0/monitors/{monitor_id}/runs", method="GET", **extra)
-        return ListMonitorRunsResponse.model_validate(response)
+        return parse_response(ListMonitorRunsResponse, response)
 
     async def get(self, monitor_id: str, run_id: str, **extra: Unpack[ExtraRequestOptions]) -> MonitorRun:
         """Get a specific monitor run.
@@ -66,4 +67,4 @@ class AsyncMonitorRunsClient(WebsetsAsyncBaseClient):
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
         """
         response = await self.request(f"/v0/monitors/{monitor_id}/runs/{run_id}", method="GET", **extra)
-        return MonitorRun.model_validate(response) 
+        return parse_response(MonitorRun, response) 

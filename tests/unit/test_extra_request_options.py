@@ -77,7 +77,7 @@ class _Api:
 
             do_GET = do_POST = do_PATCH = do_DELETE = _handle
 
-            def log_message(self, *args):
+            def log_message(self, format: str, *args: object) -> None:
                 pass
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -378,9 +378,9 @@ def test_an_unknown_keyword_is_rejected_before_any_request():
     runs = AgentNamespace(client).runs
 
     with pytest.raises(TypeError, match="extra_header"):
-        runs.get("agent_run_1", extra_header={"X-Trace": "abc"})
+        runs.get("agent_run_1", extra_header={"X-Trace": "abc"})  # pyrefly: ignore[unexpected-keyword]
     with pytest.raises(TypeError, match="bogus"):
-        next(iter(runs.list_all(bogus=1)))
+        next(iter(runs.list_all(bogus=1)))  # pyrefly: ignore[unexpected-keyword]
     client.request.assert_not_called()
 
 

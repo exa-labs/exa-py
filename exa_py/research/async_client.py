@@ -100,7 +100,7 @@ class AsyncResearchClient(AsyncResearchBaseClient):
         self,
         *,
         instructions: str,
-        model: Literal["exa-research", "exa-research-pro"] = "exa-research",
+        model: KnownResearchModel = "exa-research",
         output_schema: Optional[Union[Dict[str, Any], Type[BaseModel]]] = None,
         **extra: Unpack[ExtraRequestOptions],
     ) -> ResearchDto:
@@ -160,7 +160,7 @@ class AsyncResearchClient(AsyncResearchBaseClient):
         research_id: str,
         *,
         stream: bool = False,
-        events: bool = False,
+        events: Optional[bool] = False,
         output_schema: Optional[Type[BaseModel]] = None,
         **extra: Unpack[ExtraRequestOptions],
     ) -> Union[ResearchDto, AsyncResearchTyped, AsyncGenerator[ResearchEvent, None]]:

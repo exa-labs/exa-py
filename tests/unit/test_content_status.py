@@ -42,7 +42,7 @@ EXPECTED_STATUSES = [
     ContentStatus(id="https://cached.example", status="success", source="cached"),
 ]
 
-URLS = [status["id"] for status in CONTENTS_RESPONSE["statuses"]]
+URLS: list[str] = [str(status["id"]) for status in CONTENTS_RESPONSE["statuses"]]
 
 
 def test_get_contents_keeps_status_error_detail():

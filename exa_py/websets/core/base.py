@@ -15,10 +15,10 @@ ModelT = TypeVar('ModelT', bound='ExaBaseModel')
 
 # Custom JSON encoder for handling AnyUrl
 class ExaJSONEncoder(json.JSONEncoder):
-    def default(self, obj):
-        if isinstance(obj, AnyUrl):
-            return str(obj)
-        return super().default(obj)
+    def default(self, o):
+        if isinstance(o, AnyUrl):
+            return str(o)
+        return super().default(o)
 
 class ExaBaseModel(BaseModel):
     """Base model for all Exa models with common configuration."""
@@ -77,7 +77,7 @@ class _WebsetsRequestPreparation:
         endpoint: str,
         data: Optional[Union[Dict[str, Any], ExaBaseModel, str]],
         headers: Optional[Dict[str, str]],
-        options: Optional[Dict[str, Any]],
+        options: Optional[Union[Dict[str, Any], ExaBaseModel]],
     ) -> Tuple[str, Optional[Union[Dict[str, Any], str]], Dict[str, Any]]:
         """Return the path, the payload and the header arguments of a request.
 
@@ -113,7 +113,7 @@ class WebsetsBaseClient(_WebsetsRequestPreparation):
 
     def request(self, endpoint: str, data: Optional[Union[Dict[str, Any], ExaBaseModel, str]] = None, 
                 method: str = "POST", params: Optional[Dict[str, Any]] = None, 
-                headers: Optional[Dict[str, str]] = None, options: Optional[Dict[str, Any]] = None, **extra: Unpack[ExtraRequestOptions]) -> Dict[str, Any]:
+                headers: Optional[Dict[str, str]] = None, options: Optional[Union[Dict[str, Any], ExaBaseModel]] = None, **extra: Unpack[ExtraRequestOptions]) -> Dict[str, Any]:
         """Make a request to the Exa API.
         
         Args:
