@@ -45,7 +45,6 @@ results = exa.search(
 results = exa.search(
     "climate tech news",
     num_results=20,
-    start_published_date="2024-01-01",
     include_domains=["techcrunch.com", "wired.com"],
     contents={"highlights": True}
 )
@@ -134,6 +133,20 @@ Use `extra_body` for per-call search body overrides. Every other method takes it
 ```python
 result = exa.search("AI research", extra_body={"futureField": True})
 ```
+
+### Response fields the SDK does not declare
+
+A search-style response (`search`, `get_contents`, `find_similar` and their `_and_contents` forms) keeps the fields this SDK version does not declare, on the response and on each result. Read one as a snake_case attribute. `model_extra` holds all of them as a dict, with each value as the API returned it.
+
+```python
+response = exa.search("AI research")
+result = response.results[0]
+
+result.model_extra                  # {"future_field": ...} when the API returned futureField
+getattr(result, "future_field", None)  # None when the API did not return it
+```
+
+Reading an attribute the API did not return raises `AttributeError`. Entries in `subpages` are plain dicts with the API's own key names. Other nested objects, such as `statuses` and `cost_dollars`, hold their declared fields only.
 
 ## Contents
 

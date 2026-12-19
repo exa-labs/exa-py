@@ -67,14 +67,14 @@ def wrapped(asynchronous: bool, api: FakeOpenAIApi):
     """An Exa client with a stubbed search, and the OpenAI client it wrapped."""
     transport = httpx.MockTransport(api)
     if asynchronous:
-        exa = AsyncExa("test-key")
-        exa.async_request = AsyncMock(return_value=SEARCH_RESPONSE)
-        client = AsyncOpenAI(http_client=httpx.AsyncClient(transport=transport), **OPENAI_ARGS)
-    else:
-        exa = Exa("test-key")
-        exa.request = Mock(return_value=SEARCH_RESPONSE)
-        client = OpenAI(http_client=httpx.Client(transport=transport), **OPENAI_ARGS)
-    return exa, exa.wrap(client)
+        async_exa = AsyncExa("test-key")
+        setattr(async_exa, "async_request", AsyncMock(return_value=SEARCH_RESPONSE))
+        async_client = AsyncOpenAI(http_client=httpx.AsyncClient(transport=transport), **OPENAI_ARGS)
+        return async_exa, async_exa.wrap(async_client)
+    sync_exa = Exa("test-key")
+    setattr(sync_exa, "request", Mock(return_value=SEARCH_RESPONSE))
+    sync_client = OpenAI(http_client=httpx.Client(transport=transport), **OPENAI_ARGS)
+    return sync_exa, sync_exa.wrap(sync_client)
 
 
 async def ask(asynchronous: bool, client: Any, **kwargs: Any) -> Any:
@@ -93,7 +93,8 @@ async def test_answers_with_the_search_the_model_asked_for(asynchronous):
     assert reply.choices[0].message.content == "Alpha was acquired."
     assert [result.url for result in reply.exa_result.results] == ["https://example.com/a"]
     assert api.requests[0]["tools"][0]["function"]["name"] == "search"
-    search = (exa.async_request if asynchronous else exa.request).call_args.args[1]
+    req_mock: Any = getattr(exa, "async_request" if asynchronous else "request")
+    search = req_mock.call_args.args[1]
     assert (search["query"], search["numResults"], search["includeDomains"]) == ("alpha news", 2, ["example.com"])
     tool_message = api.requests[1]["messages"][-1]
     assert (tool_message["role"], tool_message["tool_call_id"]) == ("tool", "call-1")
@@ -110,7 +111,7 @@ async def test_does_not_search_when_the_model_answers_directly(asynchronous):
     assert reply.choices[0].message.content == "Alpha was acquired."
     assert reply.exa_result is None
     assert len(api.requests) == 1
-    assert not (exa.async_request if asynchronous else exa.request).called
+    assert not getattr(exa, "async_request" if asynchronous else "request").called
 
 
 def test_async_exa_answers_through_a_sync_client_without_await_when_the_model_does_not_search():
@@ -119,7 +120,7 @@ def test_async_exa_answers_through_a_sync_client_without_await_when_the_model_do
     exa.async_request = AsyncMock(return_value=SEARCH_RESPONSE)
     client = exa.wrap(OpenAI(http_client=httpx.Client(transport=httpx.MockTransport(api)), **OPENAI_ARGS))
 
-    reply = client.chat.completions.create(model="gpt-test", messages=QUESTION)
+    reply: Any = client.chat.completions.create(model="gpt-test", messages=QUESTION)  # pyrefly: ignore[bad-argument-type]
 
     assert reply.choices[0].message.content == "Alpha was acquired."
     assert reply.exa_result is None
@@ -135,7 +136,7 @@ async def test_use_exa_none_tells_the_model_not_to_search(asynchronous):
 
     assert reply.exa_result is None
     assert api.requests[0]["tool_choice"] == "none"
-    assert not (exa.async_request if asynchronous else exa.request).called
+    assert not getattr(exa, "async_request" if asynchronous else "request").called
 
 
 @pytest.mark.parametrize("asynchronous", CLIENTS)

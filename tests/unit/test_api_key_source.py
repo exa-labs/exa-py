@@ -7,6 +7,7 @@ carried and whether a request was sent at all.
 import asyncio
 import inspect
 import threading
+from typing import Any
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
@@ -69,7 +70,7 @@ class _Api:
                     # The client stopped waiting for a stalled response.
                     pass
 
-            def log_message(self, *args):
+            def log_message(self, format: str, *args: object) -> None:
                 pass
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -106,24 +107,24 @@ def no_key_in_environment(monkeypatch):
     monkeypatch.delenv("EXA_API_KEY", raising=False)
 
 
-def _source(keys, asynchronous=False):
+def _source(keys, asynchronous=False) -> Any:
     """Return a function, or a coroutine function, that returns the next of ``keys`` and records each call."""
     keys = iter(keys)
 
     def api_key():
-        api_key.calls += 1
+        source.calls += 1
         return next(keys)
 
     async def async_api_key():
-        async_api_key.calls += 1
+        source.calls += 1
         return next(keys)
 
-    source = async_api_key if asynchronous else api_key
+    source: Any = async_api_key if asynchronous else api_key
     source.calls = 0
     return source
 
 
-def _failing(error, asynchronous=False):
+def _failing(error, asynchronous=False) -> Any:
     """Return a function, or a coroutine function, that raises ``error``."""
 
     def api_key():
@@ -135,7 +136,7 @@ def _failing(error, asynchronous=False):
     return async_api_key if asynchronous else api_key
 
 
-def _returning(value, asynchronous=False):
+def _returning(value, asynchronous=False) -> Any:
     """Return a function, or a coroutine function, that returns ``value``."""
 
     def api_key():
@@ -425,7 +426,7 @@ def test_exa_refuses_a_coroutine_function_when_constructed():
         return "tok-1"
 
     with pytest.raises(TypeError, match="Use AsyncExa"):
-        Exa(api_key=api_key)
+        Exa(api_key=api_key)  # pyrefly: ignore[bad-argument-type]
 
 
 def test_exa_refuses_a_function_that_returns_an_awaitable_and_closes_it(api):
@@ -438,7 +439,7 @@ def test_exa_refuses_a_function_that_returns_an_awaitable_and_closes_it(api):
         coroutines.append(read_key())
         return coroutines[-1]
 
-    exa = Exa(api_key=api_key, base_url=api.url)
+    exa = Exa(api_key=api_key, base_url=api.url)  # pyrefly: ignore[bad-argument-type]
 
     with pytest.raises(TypeError, match="Use AsyncExa"):
         exa.search("query")

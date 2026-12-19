@@ -183,7 +183,7 @@ class ResearchClient(ResearchBaseClient):
         research_id: str,
         *,
         stream: bool = False,
-        events: bool = False,
+        events: Optional[bool] = False,
         output_schema: Optional[Type[BaseModel]] = None,
         **extra: Unpack[ExtraRequestOptions],
     ) -> Union[ResearchDto, ResearchTyped, Generator[ResearchEvent, None, None]]:

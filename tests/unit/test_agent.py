@@ -574,6 +574,7 @@ async def test_async_agent_create_serializes_data_sources():
         data_sources=[AgentDataSource(provider="similar_web")],
     )
 
+    assert client.async_request.await_args is not None
     payload = client.async_request.await_args.kwargs["data"]
     assert payload["dataSources"] == [{"provider": "similar_web"}]
 
@@ -762,3 +763,90 @@ async def test_async_create_and_wait_raises_for_failed_run():
 
     assert str(exc_info.value) == "Could not produce a final answer."
     assert exc_info.value.run.status == "failed"
+
+
+def _browsed_run() -> dict:
+    run = _make_run()
+    run["costDollars"]["browse"] = 0.0087
+    return run
+
+
+def test_create_agent_run_sends_browse_without_beta_header(run_client, mock_client):
+    mock_client.request.side_effect = [
+        _make_run(),
+        {**_make_run(), "status": "running"},
+        _browsed_run(),
+    ]
+
+    unbrowsed = run_client.create(
+        query="Inspect pricing page without browser.", effort="auto", browse=False
+    )
+    browsed = run_client.create_and_wait(
+        query="Inspect pricing page.", effort="ultra", browse=True, poll_interval=5
+    )
+
+    assert [
+        (call.args, call.kwargs["method"], call.kwargs["data"], call.kwargs["headers"])
+        for call in mock_client.request.call_args_list
+    ] == [
+        (
+            ("/agent/runs",),
+            "POST",
+            {"query": "Inspect pricing page without browser.", "effort": "auto", "browse": False},
+            {},
+        ),
+        (
+            ("/agent/runs",),
+            "POST",
+            {"query": "Inspect pricing page.", "effort": "ultra", "browse": True},
+            {},
+        ),
+        (("/agent/runs/agent_run_123",), "GET", None, {}),
+    ]
+    assert unbrowsed.cost_dollars is not None
+    assert unbrowsed.cost_dollars.browse is None
+    assert browsed.cost_dollars is not None
+    assert browsed.cost_dollars.browse == 0.0087
+
+
+@pytest.mark.asyncio
+async def test_async_create_agent_run_sends_browse_without_beta_header():
+    client = MagicMock()
+    client.async_request = AsyncMock(
+        side_effect=[
+            _make_run(),
+            {**_make_run(), "status": "running"},
+            _browsed_run(),
+        ]
+    )
+    runs = AsyncAgentNamespace(client).runs
+
+    unbrowsed = await runs.create(
+        query="Inspect pricing page without browser.", effort="auto", browse=False
+    )
+    browsed = await runs.create_and_wait(
+        query="Inspect pricing page.", effort="ultra", browse=True, poll_interval=5
+    )
+
+    assert [
+        (call.args, call.kwargs["method"], call.kwargs["data"], call.kwargs["headers"])
+        for call in client.async_request.call_args_list
+    ] == [
+        (
+            ("/agent/runs",),
+            "POST",
+            {"query": "Inspect pricing page without browser.", "effort": "auto", "browse": False},
+            {},
+        ),
+        (
+            ("/agent/runs",),
+            "POST",
+            {"query": "Inspect pricing page.", "effort": "ultra", "browse": True},
+            {},
+        ),
+        (("/agent/runs/agent_run_123",), "GET", None, {}),
+    ]
+    assert unbrowsed.cost_dollars is not None
+    assert unbrowsed.cost_dollars.browse is None
+    assert browsed.cost_dollars is not None
+    assert browsed.cost_dollars.browse == 0.0087

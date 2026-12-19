@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from typing import AsyncIterator, Iterator, List, Optional
+from typing import Any, AsyncIterator, Dict, Iterator, List, Optional
 from typing_extensions import Unpack
 
 from pydantic import TypeAdapter
 
+from ..._response import parse_response, parse_union_response
 from ..types import (
     Event,
     EventType,
@@ -57,7 +58,7 @@ class EventsClient(WebsetsBaseClient):
         Returns:
             ListEventsResponse: List of events.
         """
-        params = {}
+        params: Dict[str, Any] = {}
         if cursor is not None:
             params["cursor"] = cursor
         if limit is not None:
@@ -67,7 +68,7 @@ class EventsClient(WebsetsBaseClient):
             params["types"] = [t.value if hasattr(t, 'value') else t for t in types]
             
         response = self.request("/v0/events", params=params, method="GET", **extra)
-        return ListEventsResponse.model_validate(response)
+        return parse_response(ListEventsResponse, response)
 
     def get(self, id: str, **extra: Unpack[ExtraRequestOptions]) -> Event:
         """Get an Event by ID.
@@ -80,7 +81,7 @@ class EventsClient(WebsetsBaseClient):
             Event: The retrieved event.
         """
         response = self.request(f"/v0/events/{id}", method="GET", **extra)
-        return _EVENT_ADAPTER.validate_python(response)
+        return parse_union_response(_EVENT_ADAPTER, Event, response)
 
     def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, types: Optional[List[EventType]] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[Event]:
         """Iterate through all Events, handling pagination automatically.
@@ -149,7 +150,7 @@ class AsyncEventsClient(WebsetsAsyncBaseClient):
         Returns:
             ListEventsResponse: List of events.
         """
-        params = {}
+        params: Dict[str, Any] = {}
         if cursor is not None:
             params["cursor"] = cursor
         if limit is not None:
@@ -159,7 +160,7 @@ class AsyncEventsClient(WebsetsAsyncBaseClient):
             params["types"] = [t.value if hasattr(t, 'value') else t for t in types]
             
         response = await self.request("/v0/events", params=params, method="GET", **extra)
-        return ListEventsResponse.model_validate(response)
+        return parse_response(ListEventsResponse, response)
 
     async def get(self, id: str, **extra: Unpack[ExtraRequestOptions]) -> Event:
         """Get an Event by ID.
@@ -172,7 +173,7 @@ class AsyncEventsClient(WebsetsAsyncBaseClient):
             Event: The retrieved event.
         """
         response = await self.request(f"/v0/events/{id}", method="GET", **extra)
-        return _EVENT_ADAPTER.validate_python(response)
+        return parse_union_response(_EVENT_ADAPTER, Event, response)
 
     async def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, types: Optional[List[EventType]] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[Event]:
         """Iterate through all Events, handling pagination automatically.

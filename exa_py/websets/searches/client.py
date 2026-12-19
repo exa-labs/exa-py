@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Dict, Any, Union, Optional
 from typing_extensions import Unpack
 
+from ..._response import parse_response
 from ..types import (
     CreateWebsetSearchParameters,
     WebsetSearch,
@@ -33,7 +34,7 @@ class WebsetSearchesClient(WebsetsBaseClient):
             WebsetSearch: The created search.
         """
         response = self.request(f"/v0/websets/{webset_id}/searches", data=params, options=options, **extra)
-        return WebsetSearch.model_validate(response)
+        return parse_response(WebsetSearch, response)
 
     def get(self, webset_id: str, id: str, **extra: Unpack[ExtraRequestOptions]) -> WebsetSearch:
         """Get a Search by ID.
@@ -47,7 +48,7 @@ class WebsetSearchesClient(WebsetsBaseClient):
             WebsetSearch: The retrieved search.
         """
         response = self.request(f"/v0/websets/{webset_id}/searches/{id}", method="GET", **extra)
-        return WebsetSearch.model_validate(response)
+        return parse_response(WebsetSearch, response)
 
     def cancel(self, webset_id: str, id: str, **extra: Unpack[ExtraRequestOptions]) -> WebsetSearch:
         """Cancel a running Search.
@@ -61,7 +62,7 @@ class WebsetSearchesClient(WebsetsBaseClient):
             WebsetSearch: The canceled search.
         """
         response = self.request(f"/v0/websets/{webset_id}/searches/{id}/cancel", method="POST", **extra)
-        return WebsetSearch.model_validate(response)
+        return parse_response(WebsetSearch, response)
 
 
 class AsyncWebsetSearchesClient(WebsetsAsyncBaseClient):
@@ -85,7 +86,7 @@ class AsyncWebsetSearchesClient(WebsetsAsyncBaseClient):
             WebsetSearch: The created search.
         """
         response = await self.request(f"/v0/websets/{webset_id}/searches", data=params, options=options, **extra)
-        return WebsetSearch.model_validate(response)
+        return parse_response(WebsetSearch, response)
 
     async def get(self, webset_id: str, id: str, **extra: Unpack[ExtraRequestOptions]) -> WebsetSearch:
         """Get a Search by ID.
@@ -99,7 +100,7 @@ class AsyncWebsetSearchesClient(WebsetsAsyncBaseClient):
             WebsetSearch: The retrieved search.
         """
         response = await self.request(f"/v0/websets/{webset_id}/searches/{id}", method="GET", **extra)
-        return WebsetSearch.model_validate(response)
+        return parse_response(WebsetSearch, response)
 
     async def cancel(self, webset_id: str, id: str, **extra: Unpack[ExtraRequestOptions]) -> WebsetSearch:
         """Cancel a running Search.
@@ -113,4 +114,4 @@ class AsyncWebsetSearchesClient(WebsetsAsyncBaseClient):
             WebsetSearch: The canceled search.
         """
         response = await self.request(f"/v0/websets/{webset_id}/searches/{id}/cancel", method="POST", **extra)
-        return WebsetSearch.model_validate(response) 
+        return parse_response(WebsetSearch, response) 

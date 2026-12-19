@@ -113,6 +113,7 @@ async def test_async_timeout_reaches_all_methods_and_streams():
             response = await exa.async_request("/search", {"stream": True}, method=method, timeout=3)
             assert sent_with[-1] == {"connect": 3, "read": 3, "write": 3, "pool": 3}
             assert seen[-1].extensions["timeout"] == {"connect": 3, "read": None, "write": 3, "pool": 3}
+            assert not isinstance(response, dict)
             await response.aclose()
         await exa.search("test", timeout=4, extra_body={"numResults": 3})
         assert sent_with[-1]["read"] == 4

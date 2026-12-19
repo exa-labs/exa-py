@@ -108,7 +108,7 @@ class TestWebsets:
         assert item.properties.type == "job_posting"
         assert item.properties.description == "A job"
         assert str(item.properties.url) == "https://jobs.example.com/1"
-        assert item.properties.title == "Engineer"
+        assert getattr(item.properties, "title") == "Engineer"
 
     def test_known_item_properties_type_parses_to_its_model(self):
         item = WebsetItem.model_validate(
@@ -170,7 +170,7 @@ class TestMonitorsAndAgent:
             }
         )
         assert monitor.status == "paused"
-        assert monitor.refresh.state == "queued"
+        assert monitor.refresh is not None and monitor.refresh.state == "queued"
         assert monitor.fields[0].mode == "on_demand"
 
     def test_agent_monitor_unknown_change_type(self):
@@ -209,7 +209,7 @@ class TestMonitorsAndAgent:
             }
         )
         assert monitor.status == "archived"
-        assert monitor.trigger.type == "cron"
+        assert monitor.trigger is not None and monitor.trigger.type == "cron"
         assert monitor.webhook.events == ["monitor.run.failed"]
 
     def test_search_monitor_run_unknown_status(self):

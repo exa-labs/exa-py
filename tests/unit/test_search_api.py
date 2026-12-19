@@ -2,6 +2,8 @@ import asyncio
 import copy
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from typing import Any
+
 import pytest
 from pydantic import BaseModel
 
@@ -200,7 +202,7 @@ def test_find_similar_and_contents_rejects_user_location():
     with patch.object(exa, "request", return_value=_USER_LOCATION_REPLY) as mock_request:
         with pytest.warns(DeprecationWarning):
             with pytest.raises(ValueError, match="user_location"):
-                exa.find_similar_and_contents(
+                exa.find_similar_and_contents(  # pyrefly: ignore[no-matching-overload]
                     "https://example.com", user_location={"country": "US"}
                 )
     mock_request.assert_not_called()
@@ -498,7 +500,7 @@ def test_search_accepts_deep_reasoning_params_offline():
         "costDollars": {"total": 0.002},
     }
 
-    output_schema = {
+    output_schema: Any = {
         "type": "object",
         "properties": {
             "answer_text": {"type": "string"},
@@ -646,7 +648,7 @@ async def test_async_search_accepts_deepv3_params_offline():
         "costDollars": {"total": 0.001},
     }
 
-    output_schema = {
+    output_schema: Any = {
         "type": "object",
         "properties": {
             "answer_text": {"type": "string"},

@@ -5,6 +5,7 @@ import asyncio
 from typing import List, Optional, Literal, Dict, Any, Union, Iterator, AsyncIterator, Callable
 from typing_extensions import Unpack
 
+from .._response import parse_response
 from .types import (
     Webset,
     ListWebsetsResponse,
@@ -54,7 +55,7 @@ class WebsetsClient(WebsetsBaseClient):
             Webset: The created webset.
         """
         response = self.request("/v0/websets", data=params, options=options, **extra)
-        return Webset.model_validate(response)
+        return parse_response(Webset, response)
 
     def preview(self, params: Union[Dict[str, Any], PreviewWebsetParameters], *, search: Optional[bool] = None, **extra: Unpack[ExtraRequestOptions]) -> PreviewWebsetResponse:
         """Preview a webset query.
@@ -80,7 +81,7 @@ class WebsetsClient(WebsetsBaseClient):
         if search is not None:
             extra = {**extra, "extra_query": merge_query({"search": search}, extra.get("extra_query"))}
         response = self.request("/v0/websets/preview", data=params, **extra)
-        return PreviewWebsetResponse.model_validate(response)
+        return parse_response(PreviewWebsetResponse, response)
 
     def get(self, id: str, *, expand: Optional[List[Literal["items"]]] = None, **extra: Unpack[ExtraRequestOptions]) -> GetWebsetResponse:
         """Get a Webset by ID.
@@ -96,7 +97,7 @@ class WebsetsClient(WebsetsBaseClient):
         """
         params = {"expand": expand} if expand else {}
         response = self.request(f"/v0/websets/{id}", params=params, method="GET", **extra)
-        return GetWebsetResponse.model_validate(response)
+        return parse_response(GetWebsetResponse, response)
 
     def list(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> ListWebsetsResponse:
         """List all Websets.
@@ -111,7 +112,7 @@ class WebsetsClient(WebsetsBaseClient):
         """
         params = {k: v for k, v in {"cursor": cursor, "limit": limit}.items() if v is not None}
         response = self.request("/v0/websets", params=params, method="GET", **extra)
-        return ListWebsetsResponse.model_validate(response)
+        return parse_response(ListWebsetsResponse, response)
 
     def update(self, id: str, params: Union[Dict[str, Any], UpdateWebsetRequest], **extra: Unpack[ExtraRequestOptions]) -> Webset:
         """Update a Webset.
@@ -125,7 +126,7 @@ class WebsetsClient(WebsetsBaseClient):
             Webset: The updated webset.
         """
         response = self.request(f"/v0/websets/{id}", data=params, method="POST", **extra)
-        return Webset.model_validate(response)
+        return parse_response(Webset, response)
 
     def delete(self, id: str, **extra: Unpack[ExtraRequestOptions]) -> Webset:
         """Delete a Webset.
@@ -138,7 +139,7 @@ class WebsetsClient(WebsetsBaseClient):
             Webset: The deleted webset.
         """
         response = self.request(f"/v0/websets/{id}", method="DELETE", **extra)
-        return Webset.model_validate(response)
+        return parse_response(Webset, response)
 
     def cancel(self, id: str, **extra: Unpack[ExtraRequestOptions]) -> Webset:
         """Cancel a running Webset.
@@ -151,7 +152,7 @@ class WebsetsClient(WebsetsBaseClient):
             Webset: The canceled webset.
         """
         response = self.request(f"/v0/websets/{id}/cancel", method="POST", **extra)
-        return Webset.model_validate(response)
+        return parse_response(Webset, response)
 
     def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[Webset]:
         """Iterate through all Websets, handling pagination automatically.
@@ -250,7 +251,7 @@ class AsyncWebsetsClient(WebsetsAsyncBaseClient):
             Webset: The created webset.
         """
         response = await self.request("/v0/websets", data=params, options=options, **extra)
-        return Webset.model_validate(response)
+        return parse_response(Webset, response)
 
     async def preview(self, params: Union[Dict[str, Any], PreviewWebsetParameters], *, search: Optional[bool] = None, **extra: Unpack[ExtraRequestOptions]) -> PreviewWebsetResponse:
         """Preview a Webset before creating it.
@@ -273,7 +274,7 @@ class AsyncWebsetsClient(WebsetsAsyncBaseClient):
         if search is not None:
             extra = {**extra, "extra_query": merge_query({"search": search}, extra.get("extra_query"))}
         response = await self.request("/v0/websets/preview", data=params, **extra)
-        return PreviewWebsetResponse.model_validate(response)
+        return parse_response(PreviewWebsetResponse, response)
 
     async def get(self, id: str, *, expand: Optional[List[Literal["items"]]] = None, **extra: Unpack[ExtraRequestOptions]) -> GetWebsetResponse:
         """Get a Webset by ID.
@@ -291,7 +292,7 @@ class AsyncWebsetsClient(WebsetsAsyncBaseClient):
             params["expand"] = expand
 
         response = await self.request(f"/v0/websets/{id}", params=params, method="GET", **extra)
-        return GetWebsetResponse.model_validate(response)
+        return parse_response(GetWebsetResponse, response)
 
     async def list(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> ListWebsetsResponse:
         """List all Websets.
@@ -306,7 +307,7 @@ class AsyncWebsetsClient(WebsetsAsyncBaseClient):
         """
         params = {k: v for k, v in {"cursor": cursor, "limit": limit}.items() if v is not None}
         response = await self.request("/v0/websets", params=params, method="GET", **extra)
-        return ListWebsetsResponse.model_validate(response)
+        return parse_response(ListWebsetsResponse, response)
 
     async def update(self, id: str, params: Union[Dict[str, Any], UpdateWebsetRequest], **extra: Unpack[ExtraRequestOptions]) -> Webset:
         """Update a Webset.
@@ -320,7 +321,7 @@ class AsyncWebsetsClient(WebsetsAsyncBaseClient):
             Webset: The updated webset.
         """
         response = await self.request(f"/v0/websets/{id}", data=params, method="POST", **extra)
-        return Webset.model_validate(response)
+        return parse_response(Webset, response)
 
     async def delete(self, id: str, **extra: Unpack[ExtraRequestOptions]) -> Webset:
         """Delete a Webset.
@@ -333,7 +334,7 @@ class AsyncWebsetsClient(WebsetsAsyncBaseClient):
             Webset: The deleted webset.
         """
         response = await self.request(f"/v0/websets/{id}", method="DELETE", **extra)
-        return Webset.model_validate(response)
+        return parse_response(Webset, response)
 
     async def cancel(self, id: str, **extra: Unpack[ExtraRequestOptions]) -> Webset:
         """Cancel a running Webset.
@@ -346,7 +347,7 @@ class AsyncWebsetsClient(WebsetsAsyncBaseClient):
             Webset: The canceled webset.
         """
         response = await self.request(f"/v0/websets/{id}/cancel", method="POST", **extra)
-        return Webset.model_validate(response)
+        return parse_response(Webset, response)
 
     async def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[Webset]:
         """Iterate through all Websets, handling pagination automatically.

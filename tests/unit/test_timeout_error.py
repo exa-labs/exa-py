@@ -52,7 +52,7 @@ def stalling_server():
                 self.wfile.flush()
             release.wait()
 
-        def log_message(self, *args):
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -138,7 +138,7 @@ def paced_server():
 
         do_GET = do_POST = _handle
 
-        def log_message(self, *args):
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -172,6 +172,7 @@ def test_a_raw_sync_stream_is_timed_until_it_starts_only(paced_server, method, c
         response = exa.request("/events", method="GET", params={"stream": "true"})
     else:
         response = exa.request("/events", {"stream": True})
+    assert not isinstance(response, dict)
     assert [line for line in response.iter_lines() if line] == [
         _event(index).strip() for index in range(3)
     ]
@@ -194,6 +195,7 @@ async def test_an_async_stream_is_timed_until_it_starts_only(paced_server, conne
         assert [chunk.content async for chunk in stream] == ["c0", "c1", "c2"]
 
         response = await exa.async_request("/events", method="GET", params={"stream": "true"})
+        assert not isinstance(response, dict)
         try:
             assert [line async for line in response.aiter_lines() if line] == [
                 _event(index).decode().strip() for index in range(3)
@@ -265,7 +267,9 @@ def several_addresses(monkeypatch):
     class Socket(socket.socket):
         def connect(self, address):
             if address[0] == _BLACK_HOLE:
-                time.sleep(self.gettimeout())
+                timeout = self.gettimeout()
+                assert timeout is not None
+                time.sleep(timeout)
                 raise socket.timeout("timed out")
             return super().connect(address)
 
@@ -281,6 +285,7 @@ def test_a_connect_timeout_on_one_of_several_addresses_is_typed(several_addresse
     assert isinstance(raised.value, requests.exceptions.ConnectTimeout)
     assert isinstance(raised.value, requests.exceptions.ConnectionError)
     assert "connect timeout=0.2" in str(raised.value)
+    assert raised.value.__cause__ is not None
     assert type(raised.value.__cause__.__cause__) is requests.exceptions.ConnectionError
 
 
@@ -364,7 +369,8 @@ async def test_an_async_tool_hands_the_model_the_timeout_message():
     [
         requests.exceptions.ConnectTimeout("connect timed out"),
         requests.exceptions.ReadTimeout("read timed out"),
-        requests.exceptions.ConnectionError(ReadTimeoutError(None, None, "Read timed out.")),
+        requests.exceptions.ConnectionError(ReadTimeoutError(None, None,  # pyrefly: ignore[bad-argument-type]
+             "Read timed out.")),
     ],
 )
 def test_every_requests_timeout_keeps_its_own_class(transport_error):
@@ -443,7 +449,8 @@ def test_a_typed_timeout_survives_pickling_and_copying():
     request = httpx.Request("POST", "https://api.exa.ai/search")
     for transport_error in (
         requests.exceptions.ReadTimeout("read timed out"),
-        requests.exceptions.ConnectionError(ReadTimeoutError(None, None, "Read timed out.")),
+        requests.exceptions.ConnectionError(ReadTimeoutError(None, None,  # pyrefly: ignore[bad-argument-type]
+             "Read timed out.")),
         httpx.ReadTimeout("read timed out", request=request),
     ):
         typed = _typed(transport_error)
@@ -464,7 +471,8 @@ def test_a_sync_agent_event_stream_types_a_timeout_between_events():
         yield b"event: first"
         yield b'data: {"n": 1}'
         yield b""
-        raise requests.exceptions.ConnectionError(ReadTimeoutError(None, None, "Read timed out."))
+        raise requests.exceptions.ConnectionError(ReadTimeoutError(None, None,  # pyrefly: ignore[bad-argument-type]
+             "Read timed out."))
 
     response = Mock()
     response.iter_lines.return_value = lines()
@@ -482,7 +490,7 @@ async def test_an_async_agent_event_stream_types_a_timeout_between_events():
             raise httpx.ReadTimeout("read timed out")
 
     with pytest.raises(ExaTimeoutError) as raised:
-        async for _ in async_stream_agent_events(Response()):
+        async for _ in async_stream_agent_events(Response()):  # pyrefly: ignore[bad-argument-type]
             pass
     assert isinstance(raised.value, httpx.ReadTimeout)
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any, AsyncIterator, Dict, Iterator, List, Optional, Union
 from typing_extensions import Unpack
 
+from ..._response import parse_response
 from ..types import (
     Monitor,
     CreateMonitorParameters,
@@ -34,7 +35,7 @@ class MonitorsClient(WebsetsBaseClient):
             Monitor: The created monitor.
         """
         response = self.request("/v0/monitors", data=params, **extra)
-        return Monitor.model_validate(response)
+        return parse_response(Monitor, response)
 
     def get(self, monitor_id: str, **extra: Unpack[ExtraRequestOptions]) -> Monitor:
         """Get a specific monitor.
@@ -47,7 +48,7 @@ class MonitorsClient(WebsetsBaseClient):
             Monitor: The retrieved monitor.
         """
         response = self.request(f"/v0/monitors/{monitor_id}", method="GET", **extra)
-        return Monitor.model_validate(response)
+        return parse_response(Monitor, response)
 
     def list(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, webset_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> ListMonitorsResponse:
         """List all monitors.
@@ -71,7 +72,7 @@ class MonitorsClient(WebsetsBaseClient):
             if v is not None
         }
         response = self.request("/v0/monitors", params=params, method="GET", **extra)
-        return ListMonitorsResponse.model_validate(response)
+        return parse_response(ListMonitorsResponse, response)
 
     def update(self, monitor_id: str, params: Union[Dict[str, Any], UpdateMonitor], **extra: Unpack[ExtraRequestOptions]) -> Monitor:
         """Update a monitor configuration.
@@ -85,7 +86,7 @@ class MonitorsClient(WebsetsBaseClient):
             Monitor: The updated monitor.
         """
         response = self.request(f"/v0/monitors/{monitor_id}", data=params, method="PATCH", **extra)
-        return Monitor.model_validate(response)
+        return parse_response(Monitor, response)
 
     def delete(self, monitor_id: str, **extra: Unpack[ExtraRequestOptions]) -> Monitor:
         """Delete a monitor.
@@ -98,7 +99,7 @@ class MonitorsClient(WebsetsBaseClient):
             Monitor: The deleted monitor.
         """
         response = self.request(f"/v0/monitors/{monitor_id}", method="DELETE", **extra)
-        return Monitor.model_validate(response)
+        return parse_response(Monitor, response)
 
     def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, webset_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> Iterator[Monitor]:
         """Iterate through all Monitors, handling pagination automatically.
@@ -167,7 +168,7 @@ class AsyncMonitorsClient(WebsetsAsyncBaseClient):
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
         """
         response = await self.request("/v0/monitors", data=params, **extra)
-        return Monitor.model_validate(response)
+        return parse_response(Monitor, response)
 
     async def get(self, monitor_id: str, **extra: Unpack[ExtraRequestOptions]) -> Monitor:
         """Get a specific monitor.
@@ -176,7 +177,7 @@ class AsyncMonitorsClient(WebsetsAsyncBaseClient):
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
         """
         response = await self.request(f"/v0/monitors/{monitor_id}", method="GET", **extra)
-        return Monitor.model_validate(response)
+        return parse_response(Monitor, response)
 
     async def list(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, webset_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> ListMonitorsResponse:
         """List all monitors.
@@ -186,7 +187,7 @@ class AsyncMonitorsClient(WebsetsAsyncBaseClient):
         """
         params = {k: v for k, v in {"cursor": cursor, "limit": limit, "websetId": webset_id}.items() if v is not None}
         response = await self.request("/v0/monitors", params=params, method="GET", **extra)
-        return ListMonitorsResponse.model_validate(response)
+        return parse_response(ListMonitorsResponse, response)
 
     async def update(self, monitor_id: str, params: Union[Dict[str, Any], UpdateMonitor], **extra: Unpack[ExtraRequestOptions]) -> Monitor:
         """Update a monitor configuration.
@@ -195,7 +196,7 @@ class AsyncMonitorsClient(WebsetsAsyncBaseClient):
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
         """
         response = await self.request(f"/v0/monitors/{monitor_id}", data=params, method="PATCH", **extra)
-        return Monitor.model_validate(response)
+        return parse_response(Monitor, response)
 
     async def delete(self, monitor_id: str, **extra: Unpack[ExtraRequestOptions]) -> Monitor:
         """Delete a monitor.
@@ -204,7 +205,7 @@ class AsyncMonitorsClient(WebsetsAsyncBaseClient):
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
         """
         response = await self.request(f"/v0/monitors/{monitor_id}", method="DELETE", **extra)
-        return Monitor.model_validate(response)
+        return parse_response(Monitor, response)
 
     async def list_all(self, *, cursor: Optional[str] = None, limit: Optional[int] = None, webset_id: Optional[str] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[Monitor]:
         """Iterate through all Monitors, handling pagination automatically.

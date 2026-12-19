@@ -41,7 +41,7 @@ class AgentMonitorsBaseClient:
         request_headers = dict(headers_for_betas(betas) or {})
         if headers:
             request_headers.update(headers)
-        return self._client.request(
+        res = self._client.request(
             full_endpoint,
             data=data,
             method=method,
@@ -49,6 +49,8 @@ class AgentMonitorsBaseClient:
             headers=request_headers,
             **extra,
         )
+        assert isinstance(res, dict)
+        return res
 
     def build_pagination_params(
         self,

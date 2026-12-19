@@ -8,6 +8,7 @@ from typing import Any, AsyncGenerator, Dict, Generator, Optional
 import httpx
 import requests
 
+from .._response import parse_response
 from ..errors import typed_timeouts
 from .types import AgentEvent
 
@@ -40,7 +41,7 @@ def parse_sse_event_lines(event_lines: list[str]) -> Optional[AgentEvent]:
     except json.JSONDecodeError:
         data = {"value": raw_data}
 
-    return AgentEvent(id=event_id, event=event_name, data=data)
+    return parse_response(AgentEvent, {"id": event_id, "event": event_name, "data": data})
 
 
 @typed_timeouts

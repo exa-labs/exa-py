@@ -135,7 +135,7 @@ class _Server:
                 self.wfile.write(server.body)
                 self.wfile.flush()
 
-            def log_message(self, *args):
+            def log_message(self, format: str, *args: object) -> None:
                 pass
 
         self._http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

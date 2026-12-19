@@ -27,10 +27,12 @@ class SearchMonitorsAsyncBaseClient:
     ) -> Dict[str, Any]:
         extra = given_request_options(extra)
         full_endpoint = f"{self.base_path}{endpoint}"
-        return await self._client.async_request(
+        res = await self._client.async_request(
             full_endpoint, data=data, method=method, params=params,
             **extra,
         )
+        assert isinstance(res, dict)
+        return res
 
     def build_pagination_params(
         self,

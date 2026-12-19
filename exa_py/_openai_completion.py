@@ -1,11 +1,11 @@
 """OpenAI completion returned by the legacy wrap API."""
 
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from openai.types.chat import ChatCompletion
 
 if TYPE_CHECKING:
-    from .api import ResultWithText, SearchResponse
+    from .api import SearchResponse
 
 
 class ExaOpenAICompletion(ChatCompletion):
@@ -13,7 +13,7 @@ class ExaOpenAICompletion(ChatCompletion):
 
     def __init__(
         self,
-        exa_result: Optional["SearchResponse[ResultWithText]"],
+        exa_result: Optional["SearchResponse[Any]"],
         id,
         choices,
         created,
@@ -36,7 +36,7 @@ class ExaOpenAICompletion(ChatCompletion):
     @classmethod
     def from_completion(
         cls,
-        exa_result: Optional["SearchResponse[ResultWithText]"],
+        exa_result: Optional["SearchResponse[Any]"],
         completion: ChatCompletion,
     ):
         return cls(
