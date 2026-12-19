@@ -34,18 +34,15 @@ from typing import (
     overload,
 )
 
+from . import _openai
 from .websets import AsyncWebsetsClient
 import httpx
 import requests
-from openai import AsyncOpenAI, OpenAI
-from openai.types.chat import ChatCompletion
-from openai.types.chat.chat_completion_message_param import ChatCompletionMessageParam
-from openai.types.chat_model import ChatModel
 from types import TracebackType
+from typing import TYPE_CHECKING as _TYPE_CHECKING
 from typing_extensions import NotRequired, Self, TypedDict, deprecated
 
 from exa_py.utils import (
-    ExaOpenAICompletion,
     _convert_schema_input,
     _get_package_version,
     add_message_to_messages,
@@ -72,6 +69,16 @@ from .tools import (
     _ToolRegistry,
 )
 from .api_warnings import issue_body_warnings, warn_deprecated_fields
+
+if _TYPE_CHECKING:
+    from ._openai import (
+        AsyncOpenAI as AsyncOpenAI,
+        ChatCompletion as ChatCompletion,
+        ChatCompletionMessageParam as ChatCompletionMessageParam,
+        ChatModel as ChatModel,
+        ExaOpenAICompletion as ExaOpenAICompletion,
+        OpenAI as OpenAI,
+    )
 
 
 is_beta = os.getenv("IS_BETA") == "True"
@@ -4166,7 +4173,7 @@ class Exa:
         assert isinstance(data, dict)
         return _parse_find_similar_response(data, context=True)
 
-    def wrap(self, client: OpenAI):
+    def wrap(self, client: _openai.OpenAI):
         """Wrap an OpenAI client with Exa functionality.
 
         After wrapping, any call to `client.chat.completions.create` will be intercepted
@@ -4187,8 +4194,8 @@ class Exa:
         @wraps(func)
         def create_with_rag(
             # Mandatory OpenAI args
-            messages: Iterable[ChatCompletionMessageParam],
-            model: Union[str, ChatModel],
+            messages: Iterable[_openai.ChatCompletionMessageParam],
+            model: Union[str, _openai.ChatModel],
             # Exa args
             use_exa: Optional[Literal["required", "none", "auto"]] = "auto",
             num_results: Optional[int] = 3,
@@ -4244,12 +4251,12 @@ class Exa:
 
     def _create_with_tool(
         self,
-        create_fn: Callable[..., ChatCompletion],
-        messages: List[ChatCompletionMessageParam],
+        create_fn: Callable[..., _openai.ChatCompletion],
+        messages: List[_openai.ChatCompletionMessageParam],
         max_len: int,
         create_kwargs: Dict[str, Any],
         exa_kwargs: Dict[str, Any],
-    ) -> ExaOpenAICompletion:
+    ) -> _openai.ExaOpenAICompletion:
         create_kwargs["tools"] = _openai_search_tools()
 
         completion = create_fn(messages=messages, **create_kwargs)
@@ -4257,7 +4264,7 @@ class Exa:
         query = maybe_get_query(completion)
 
         if not query:
-            return ExaOpenAICompletion.from_completion(
+            return _openai.ExaOpenAICompletion.from_completion(
                 completion=completion, exa_result=None
             )
 
@@ -4281,7 +4288,7 @@ class Exa:
         new_messages = add_message_to_messages(completion, messages, exa_str)
         completion = create_fn(messages=new_messages, **_answer_kwargs(create_kwargs))
 
-        exa_completion = ExaOpenAICompletion.from_completion(
+        exa_completion = _openai.ExaOpenAICompletion.from_completion(
             completion=completion, exa_result=exa_result
         )
         return exa_completion
@@ -5571,18 +5578,18 @@ class AsyncExa(Exa):
         assert isinstance(data, dict)
         return _parse_find_similar_response(data, context=True)
 
-    def wrap(self, client: Union[OpenAI, AsyncOpenAI]):
+    def wrap(self, client: Union[_openai.OpenAI, _openai.AsyncOpenAI]):
         """`Exa.wrap`, for an `OpenAI` or an `AsyncOpenAI` client."""
         return super().wrap(client)  # type: ignore[arg-type]
 
     def _create_with_tool(  # pyrefly: ignore[bad-override]
         self,
         create_fn: Callable[..., Any],
-        messages: List[ChatCompletionMessageParam],
+        messages: List[_openai.ChatCompletionMessageParam],
         max_len: int,
         create_kwargs: Dict[str, Any],
         exa_kwargs: Dict[str, Any],
-    ) -> Union[ExaOpenAICompletion, Awaitable[ExaOpenAICompletion]]:
+    ) -> Union[_openai.ExaOpenAICompletion, Awaitable[_openai.ExaOpenAICompletion]]:
         """Answer a chat completion through the OpenAI client `wrap` took, sync or async.
 
         With an async client, the wrapped `create` returns a coroutine that runs
@@ -5596,24 +5603,24 @@ class AsyncExa(Exa):
 
     async def _async_create_with_tool(
         self,
-        create_fn: Callable[..., Awaitable[ChatCompletion]],
-        messages: List[ChatCompletionMessageParam],
+        create_fn: Callable[..., Awaitable[_openai.ChatCompletion]],
+        messages: List[_openai.ChatCompletionMessageParam],
         max_len: int,
         create_kwargs: Dict[str, Any],
         exa_kwargs: Dict[str, Any],
-    ) -> ExaOpenAICompletion:
+    ) -> _openai.ExaOpenAICompletion:
         """`Exa._create_with_tool`'s steps, awaiting the OpenAI client and the Exa search."""
         create_kwargs["tools"] = _openai_search_tools()
         completion = await create_fn(messages=messages, **create_kwargs)
         query = maybe_get_query(completion)
         if not query:
-            return ExaOpenAICompletion.from_completion(completion=completion, exa_result=None)
+            return _openai.ExaOpenAICompletion.from_completion(completion=completion, exa_result=None)
 
         exa_result = await self.search_and_contents(query=query, **exa_kwargs)
         exa_str = format_exa_result(exa_result, max_len=max_len)
         new_messages = add_message_to_messages(completion, messages, exa_str)
         completion = await create_fn(messages=new_messages, **_answer_kwargs(create_kwargs))
-        return ExaOpenAICompletion.from_completion(completion=completion, exa_result=exa_result)
+        return _openai.ExaOpenAICompletion.from_completion(completion=completion, exa_result=exa_result)
 
     async def answer(  # pyrefly: ignore[bad-override]
         self,
@@ -5760,3 +5767,17 @@ class AsyncExa(Exa):
         )
         assert not isinstance(raw_response, dict)
         return AsyncStreamAnswerResponse(raw_response)
+
+
+
+def __getattr__(name: str) -> Any:
+    if name in _openai.__all__:
+        return getattr(_openai, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+__all__ = [name for name in globals() if not name.startswith("_")] + _openai.__all__
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))
