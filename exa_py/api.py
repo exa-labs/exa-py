@@ -239,14 +239,13 @@ def _is_json_response(response: Any) -> bool:
 DYNAMIC_HIGHLIGHTS_BETA = "dynamic-highlights-2026-08-28"
 
 
-def _convert_contents_summary_schema(options: Dict[str, Any]) -> None:
-    contents = options.get("contents")
-    if not isinstance(contents, dict):
-        return
-
-    summary_opts = contents.get("summary")
+def _convert_summary_schema(options: dict[str, Any]) -> None:
+    summary_opts = options.get("summary")
     if isinstance(summary_opts, dict) and "schema" in summary_opts:
-        summary_opts["schema"] = _convert_schema_input(summary_opts["schema"])
+        options["summary"] = {
+            **summary_opts,
+            "schema": _convert_schema_input(summary_opts["schema"]),
+        }
 
 
 def _convert_decisions(options: Dict[str, Any]) -> None:
@@ -2803,7 +2802,10 @@ def _search_body(
     elif contents is None:
         options["contents"] = {"text": {"max_characters": DEFAULT_MAX_CHARACTERS}}
 
-    _convert_contents_summary_schema(options)
+    if isinstance(options.get("contents"), dict):
+        contents_options = options["contents"].copy()
+        _convert_summary_schema(contents_options)
+        options["contents"] = contents_options
     _convert_decisions(options)
     validate_search_options(options, SEARCH_OPTIONS_TYPES)
     options = to_camel_case(options, skip_keys=["output_schema", "schema", "decisions"])
@@ -2833,10 +2835,7 @@ def _search_and_contents_body(
     merged_options.update(CONTENTS_ENDPOINT_OPTIONS_TYPES)
     validate_search_options(options, merged_options)
 
-    if "summary" in options and isinstance(options["summary"], dict):
-        summary_opts = options["summary"]
-        if "schema" in summary_opts:
-            summary_opts["schema"] = _convert_schema_input(summary_opts["schema"])
+    _convert_summary_schema(options)
 
     options = nest_fields(options, NESTED_CONTENTS_FIELDS, "contents")
     _convert_decisions(options)
@@ -2876,10 +2875,7 @@ def _contents_body(
     merged_options.update(CONTENTS_REQUEST_OPTIONS_TYPES)
     validate_search_options(options, merged_options)
 
-    if "summary" in options and isinstance(options["summary"], dict):
-        summary_opts = options["summary"]
-        if "schema" in summary_opts:
-            summary_opts["schema"] = _convert_schema_input(summary_opts["schema"])
+    _convert_summary_schema(options)
 
     return to_camel_case(options, skip_keys=["schema"])
 
@@ -4146,11 +4142,7 @@ class Exa:
         merged_options.update(CONTENTS_ENDPOINT_OPTIONS_TYPES)
         validate_search_options(options, merged_options)
 
-        # Convert schema if present in summary options
-        if "summary" in options and isinstance(options["summary"], dict):
-            summary_opts = options["summary"]
-            if "schema" in summary_opts:
-                summary_opts["schema"] = _convert_schema_input(summary_opts["schema"])
+        _convert_summary_schema(options)
 
         # We nest the content fields
         options = nest_fields(options, NESTED_CONTENTS_FIELDS, "contents")
@@ -5551,11 +5543,7 @@ class AsyncExa(Exa):
         merged_options.update(CONTENTS_ENDPOINT_OPTIONS_TYPES)
         validate_search_options(options, merged_options)
 
-        # Convert schema if present in summary options
-        if "summary" in options and isinstance(options["summary"], dict):
-            summary_opts = options["summary"]
-            if "schema" in summary_opts:
-                summary_opts["schema"] = _convert_schema_input(summary_opts["schema"])
+        _convert_summary_schema(options)
 
         # We nest the content fields
         options = nest_fields(options, NESTED_CONTENTS_FIELDS, "contents")

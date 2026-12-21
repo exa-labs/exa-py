@@ -79,7 +79,11 @@ class TestIntegrationMocking:
 
         exa = Exa("test_api_key")
 
-        exa.search("test query", contents={"summary": {"schema": SnakeCaseModel}})
+        summary = {"schema": SnakeCaseModel}
+        contents = {"summary": summary}
+        exa.search("test query", contents=contents)
+        assert contents["summary"] is summary
+        assert summary["schema"] is SnakeCaseModel
 
         payload = mock_request.call_args[0][1]
         converted_schema = payload["contents"]["summary"]["schema"]
@@ -103,9 +107,9 @@ class TestIntegrationMocking:
         mock_req = AsyncMock(return_value=mock_response)
         mocker.patch.object(async_exa, "async_request", new=mock_req)
 
-        await async_exa.search(
-            "test query", contents={"summary": {"schema": SnakeCaseModel}}
-        )
+        summary = {"schema": SnakeCaseModel}
+        await async_exa.search("test query", contents={"summary": summary})
+        assert summary["schema"] is SnakeCaseModel
 
         assert mock_req.call_args is not None
         payload = mock_req.call_args[0][1]
@@ -268,3 +272,26 @@ def test_stream_search_sends_a_summary_schema_as_search_does(asynchronous, schem
     assert isinstance(sent, dict)
     assert sent["type"] == "object"
     assert list(sent["properties"]) == ["company_name"]
+    assert contents["summary"]["schema"] is schema
+
+
+@pytest.mark.parametrize(
+    "method", ["get_contents", "search_and_contents", "find_similar_and_contents"]
+)
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+def test_summary_options_keep_the_callers_pydantic_model(method, asynchronous):
+    import asyncio
+
+    from exa_py import AsyncExa
+
+    options = {"schema": SnakeCaseModel, "query": "extract the company name"}
+    if asynchronous:
+        client = AsyncExa("test")
+        client.async_request = AsyncMock(return_value={"results": []})
+        asyncio.run(getattr(client, method)("https://example.com/", summary=options))
+    else:
+        client = Exa("test")
+        client.request = Mock(return_value={"results": []})
+        getattr(client, method)("https://example.com/", summary=options)
+
+    assert options == {"schema": SnakeCaseModel, "query": "extract the company name"}
