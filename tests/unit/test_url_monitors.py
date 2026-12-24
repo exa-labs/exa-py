@@ -437,6 +437,112 @@ class TestList:
         assert [type(m) for m in listed] == [UrlMonitor]
         assert monitors.reply.call_args.kwargs["params"] == {"type": "url"}
 
+    @pytest.mark.parametrize(
+        ("kwargs", "params"),
+        [
+            ({"name": "funding"}, {"name": "funding"}),
+            ({"metadata": {"team": "growth"}}, {"metadata[team]": "growth"}),
+            (
+                {"metadata": {"team": "growth", "env": "prod"}},
+                {"metadata[team]": "growth", "metadata[env]": "prod"},
+            ),
+            (
+                {
+                    "name": "funding",
+                    "metadata": {"team": "growth"},
+                    "status": "active",
+                    "type": "all",
+                    "limit": 5,
+                    "cursor": "c_1",
+                },
+                {
+                    "name": "funding",
+                    "metadata[team]": "growth",
+                    "status": "active",
+                    "type": "all",
+                    "limit": "5",
+                    "cursor": "c_1",
+                },
+            ),
+            ({"name": None, "metadata": None}, {}),
+            ({"metadata": {}}, {}),
+            (
+                {"name": "foo & bar", "metadata": {"a b": "c=d&e"}},
+                {"name": "foo & bar", "metadata[a b]": "c=d&e"},
+            ),
+        ],
+        ids=[
+            "name",
+            "metadata-one-key",
+            "metadata-multiple-keys",
+            "combined-filters",
+            "none-filters",
+            "empty-metadata",
+            "special-characters",
+        ],
+    )
+    async def test_list_sends_name_and_metadata_filters(self, monitors, kwargs, params):
+        monitors.reply.return_value = {"data": [], "hasMore": False, "nextCursor": None}
+
+        await monitors.call(monitors.client.list, **kwargs)
+
+        assert monitors.reply.call_args.kwargs["params"] == params
+
+    async def test_list_all_sends_name_and_metadata_with_every_page(self, monitors):
+        monitors.reply.side_effect = [
+            {"data": [_search_monitor(id="mon_1")], "hasMore": True, "nextCursor": "cursor_1"},
+            {"data": [_search_monitor(id="mon_2")], "hasMore": False, "nextCursor": None},
+        ]
+
+        listed = await _collect(
+            monitors.client.list_all(name="funding", metadata={"team": "growth", "env": "prod"})
+        )
+
+        assert [m.id for m in listed] == ["mon_1", "mon_2"]
+        assert [c.kwargs["params"] for c in monitors.reply.call_args_list] == [
+            {"name": "funding", "metadata[team]": "growth", "metadata[env]": "prod"},
+            {
+                "cursor": "cursor_1",
+                "name": "funding",
+                "metadata[team]": "growth",
+                "metadata[env]": "prod",
+            },
+        ]
+
+    async def test_get_all_sends_name_and_metadata_filters(self, monitors):
+        monitors.reply.side_effect = [
+            {"data": [_search_monitor(id="mon_1")], "hasMore": True, "nextCursor": "cursor_1"},
+            {"data": [_search_monitor(id="mon_2")], "hasMore": False, "nextCursor": None},
+        ]
+
+        listed = await monitors.call(
+            monitors.client.get_all,
+            name="funding",
+            metadata={"team": "growth"},
+            status="active",
+            limit=10,
+        )
+
+        assert [m.id for m in listed] == ["mon_1", "mon_2"]
+        assert [c.kwargs["params"] for c in monitors.reply.call_args_list] == [
+            {"name": "funding", "metadata[team]": "growth", "status": "active", "limit": "10"},
+            {
+                "cursor": "cursor_1",
+                "name": "funding",
+                "metadata[team]": "growth",
+                "status": "active",
+                "limit": "10",
+            },
+        ]
+
+    async def test_list_all_and_get_all_omit_none_and_empty_metadata(self, monitors):
+        monitors.reply.return_value = {"data": [], "hasMore": False, "nextCursor": None}
+
+        await _collect(monitors.client.list_all(name=None, metadata=None))
+        await monitors.call(monitors.client.get_all, metadata={})
+
+        assert [c.kwargs["params"] for c in monitors.reply.call_args_list] == [{}, {}]
+
 
 def test_list_return_types_follow_the_type_filter():
     """Checked by the type checker: a search-only listing keeps its search-only types."""
