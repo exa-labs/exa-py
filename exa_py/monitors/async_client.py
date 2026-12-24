@@ -10,6 +10,7 @@ from .async_base import SearchMonitorsAsyncBaseClient
 from .base import (
     AnyListMonitorsResponse,
     _get_run_params,
+    _list_monitors_params,
     _listed_type,
     _parse_create_monitor_response,
     _parse_monitor,
@@ -203,16 +204,16 @@ class AsyncSearchMonitorsClient(SearchMonitorsAsyncBaseClient):
         return _parse_monitor(response)
 
     @overload
-    async def list(self, *, status: Optional[SearchMonitorStatus] = None, cursor: Optional[str] = None, limit: Optional[int] = None, type: Optional[Literal["search"]] = None, **extra: Unpack[ExtraRequestOptions]) -> ListSearchMonitorsResponse: ...
+    async def list(self, *, status: Optional[SearchMonitorStatus] = None, cursor: Optional[str] = None, limit: Optional[int] = None, type: Optional[Literal["search"]] = None, name: Optional[str] = None, metadata: Optional[Dict[str, str]] = None, **extra: Unpack[ExtraRequestOptions]) -> ListSearchMonitorsResponse: ...
 
     @overload
-    async def list(self, *, status: Optional[SearchMonitorStatus] = None, cursor: Optional[str] = None, limit: Optional[int] = None, type: Literal["url"], **extra: Unpack[ExtraRequestOptions]) -> ListUrlMonitorsResponse: ...
+    async def list(self, *, status: Optional[SearchMonitorStatus] = None, cursor: Optional[str] = None, limit: Optional[int] = None, type: Literal["url"], name: Optional[str] = None, metadata: Optional[Dict[str, str]] = None, **extra: Unpack[ExtraRequestOptions]) -> ListUrlMonitorsResponse: ...
 
     @overload
-    async def list(self, *, status: Optional[SearchMonitorStatus] = None, cursor: Optional[str] = None, limit: Optional[int] = None, type: Literal["all"], **extra: Unpack[ExtraRequestOptions]) -> ListMonitorsResponse: ...
+    async def list(self, *, status: Optional[SearchMonitorStatus] = None, cursor: Optional[str] = None, limit: Optional[int] = None, type: Literal["all"], name: Optional[str] = None, metadata: Optional[Dict[str, str]] = None, **extra: Unpack[ExtraRequestOptions]) -> ListMonitorsResponse: ...
 
     @overload
-    async def list(self, *, status: Optional[SearchMonitorStatus] = None, cursor: Optional[str] = None, limit: Optional[int] = None, type: MonitorTypeFilter, **extra: Unpack[ExtraRequestOptions]) -> AnyListMonitorsResponse: ...
+    async def list(self, *, status: Optional[SearchMonitorStatus] = None, cursor: Optional[str] = None, limit: Optional[int] = None, type: MonitorTypeFilter, name: Optional[str] = None, metadata: Optional[Dict[str, str]] = None, **extra: Unpack[ExtraRequestOptions]) -> AnyListMonitorsResponse: ...
 
     async def list(
         self,
@@ -221,6 +222,8 @@ class AsyncSearchMonitorsClient(SearchMonitorsAsyncBaseClient):
         cursor: Optional[str] = None,
         limit: Optional[int] = None,
         type: Optional[MonitorTypeFilter] = None,
+        name: Optional[str] = None,
+        metadata: Optional[Dict[str, str]] = None,
         **extra: Unpack[ExtraRequestOptions],
     ) -> AnyListMonitorsResponse:
         """List monitors.
@@ -231,6 +234,9 @@ class AsyncSearchMonitorsClient(SearchMonitorsAsyncBaseClient):
             limit: Maximum number of results to return.
             type: Which monitors to list. ``"search"``, ``"url"``, or ``"all"`` for both.
                 Defaults to search monitors.
+            name: Filter by monitor name (case-insensitive substring match).
+            metadata: Filter by metadata key-value pairs (exact match, AND semantics).
+                Each pair is sent as ``metadata[key]=value``.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
         Returns:
@@ -238,11 +244,7 @@ class AsyncSearchMonitorsClient(SearchMonitorsAsyncBaseClient):
             ``"search"``, a ``ListUrlMonitorsResponse`` for ``"url"``, and a ``ListMonitorsResponse``
             whose items are told apart by ``type`` otherwise.
         """
-        params = self.build_pagination_params(cursor, limit)
-        if status is not None:
-            params["status"] = status
-        if type is not None:
-            params["type"] = type
+        params = _list_monitors_params(cursor, limit, status, type, name, metadata)
         listed_type = _listed_type(type, extra)
         response = await self.request("", method="GET", params=params, **extra)
         return _parse_monitor_list(listed_type, response)
@@ -284,15 +286,15 @@ class AsyncSearchMonitorsClient(SearchMonitorsAsyncBaseClient):
         return _parse_monitor(response)
 
     @overload
-    def list_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, type: Optional[Literal["search"]] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[SearchMonitor]: ...
+    def list_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, type: Optional[Literal["search"]] = None, name: Optional[str] = None, metadata: Optional[Dict[str, str]] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[SearchMonitor]: ...
 
     @overload
-    def list_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, type: Literal["url"], **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[UrlMonitor]: ...
+    def list_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, type: Literal["url"], name: Optional[str] = None, metadata: Optional[Dict[str, str]] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[UrlMonitor]: ...
 
     @overload
-    def list_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, type: MonitorTypeFilter, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[AnyMonitor]: ...
+    def list_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, type: MonitorTypeFilter, name: Optional[str] = None, metadata: Optional[Dict[str, str]] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[AnyMonitor]: ...
 
-    async def list_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, type: Optional[MonitorTypeFilter] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[AnyMonitor]:
+    async def list_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, type: Optional[MonitorTypeFilter] = None, name: Optional[str] = None, metadata: Optional[Dict[str, str]] = None, **extra: Unpack[ExtraRequestOptions]) -> AsyncIterator[AnyMonitor]:
         """Iterate through all monitors, handling pagination automatically.
 
         Args:
@@ -301,6 +303,9 @@ class AsyncSearchMonitorsClient(SearchMonitorsAsyncBaseClient):
             limit: Maximum number of results to return per page.
             type: Which monitors to list. ``"search"``, ``"url"``, or ``"all"`` for both.
                 Defaults to search monitors.
+            name: Filter by monitor name (case-insensitive substring match).
+            metadata: Filter by metadata key-value pairs (exact match, AND semantics).
+                Each pair is sent as ``metadata[key]=value``.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
         Yields:
@@ -308,22 +313,24 @@ class AsyncSearchMonitorsClient(SearchMonitorsAsyncBaseClient):
             ``"url"``, and either, told apart by ``type``, otherwise.
         """
         async for monitor in apaginate(
-            lambda cursor, extra: self.list(status=status, cursor=cursor, limit=limit, type=type, **extra),
+            lambda cursor, extra: self.list(
+                status=status, cursor=cursor, limit=limit, type=type, name=name, metadata=metadata, **extra
+            ),
             extra,
             cursor,
         ):
             yield monitor
 
     @overload
-    async def get_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, type: Optional[Literal["search"]] = None, **extra: Unpack[ExtraRequestOptions]) -> List[SearchMonitor]: ...
+    async def get_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, type: Optional[Literal["search"]] = None, name: Optional[str] = None, metadata: Optional[Dict[str, str]] = None, **extra: Unpack[ExtraRequestOptions]) -> List[SearchMonitor]: ...
 
     @overload
-    async def get_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, type: Literal["url"], **extra: Unpack[ExtraRequestOptions]) -> List[UrlMonitor]: ...
+    async def get_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, type: Literal["url"], name: Optional[str] = None, metadata: Optional[Dict[str, str]] = None, **extra: Unpack[ExtraRequestOptions]) -> List[UrlMonitor]: ...
 
     @overload
-    async def get_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, type: MonitorTypeFilter, **extra: Unpack[ExtraRequestOptions]) -> List[AnyMonitor]: ...
+    async def get_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, type: MonitorTypeFilter, name: Optional[str] = None, metadata: Optional[Dict[str, str]] = None, **extra: Unpack[ExtraRequestOptions]) -> List[AnyMonitor]: ...
 
-    async def get_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, type: Optional[MonitorTypeFilter] = None, **extra: Unpack[ExtraRequestOptions]) -> Union[List[SearchMonitor], List[UrlMonitor], List[AnyMonitor]]:
+    async def get_all(self, *, cursor: Optional[str] = None, status: Optional[SearchMonitorStatus] = None, limit: Optional[int] = None, type: Optional[MonitorTypeFilter] = None, name: Optional[str] = None, metadata: Optional[Dict[str, str]] = None, **extra: Unpack[ExtraRequestOptions]) -> Union[List[SearchMonitor], List[UrlMonitor], List[AnyMonitor]]:
         """Collect all monitors into a list.
 
         Args:
@@ -332,6 +339,9 @@ class AsyncSearchMonitorsClient(SearchMonitorsAsyncBaseClient):
             limit: Maximum number of results to return per page.
             type: Which monitors to list. ``"search"``, ``"url"``, or ``"all"`` for both.
                 Defaults to search monitors.
+            name: Filter by monitor name (case-insensitive substring match).
+            metadata: Filter by metadata key-value pairs (exact match, AND semantics).
+                Each pair is sent as ``metadata[key]=value``.
             **extra: Per-call request options (``extra_headers``, ``extra_query``, ``extra_body``).
 
         Returns:
@@ -341,7 +351,9 @@ class AsyncSearchMonitorsClient(SearchMonitorsAsyncBaseClient):
         return [
             monitor
             async for monitor in apaginate(
-                lambda cursor, extra: self.list(status=status, cursor=cursor, limit=limit, type=type, **extra),
+                lambda cursor, extra: self.list(
+                    status=status, cursor=cursor, limit=limit, type=type, name=name, metadata=metadata, **extra
+                ),
                 extra,
                 cursor,
             )

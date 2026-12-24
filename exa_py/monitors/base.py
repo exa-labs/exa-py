@@ -82,6 +82,33 @@ def _get_run_params(
     return params
 
 
+def _list_monitors_params(
+    cursor: Optional[str] = None,
+    limit: Optional[int] = None,
+    status: Optional[str] = None,
+    type: Optional[str] = None,
+    name: Optional[str] = None,
+    metadata: Optional[Dict[str, str]] = None,
+) -> Dict[str, str]:
+    """Return the query parameters that page through and filter a monitor listing.
+
+    ``name`` is sent as ``name=<value>``. Each metadata pair is sent as
+    ``metadata[<key>]=<value>``. ``None`` and an empty ``metadata`` mapping add
+    no parameters.
+    """
+    params = _pagination_params(cursor, limit)
+    if status is not None:
+        params["status"] = status
+    if type is not None:
+        params["type"] = type
+    if name is not None:
+        params["name"] = name
+    if metadata:
+        for key, value in metadata.items():
+            params[f"metadata[{key}]"] = value
+    return params
+
+
 class SearchMonitorsBaseClient:
     """Base client for synchronous Search Monitors API operations."""
 
