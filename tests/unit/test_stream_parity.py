@@ -12,6 +12,7 @@ LINES = [
     'data: {"choices":[{"index":0,"delta":{"content":"Paris"},"finish_reason":null}]}',
     "",
     "data: 1",
+    'data:{"choices":[{"delta":{"content":"!"}}]}',
     'data: {"citations":[{"id":"1","url":"https://a.example","title":"A","publishedDate":"2026-01-01"}]}',
     "data: not json",
     'data: {"warnings":[{"code":"IGNORED_FIELD","path":"/x","message":"x is ignored."}]}',
@@ -52,5 +53,9 @@ async def _async_chunks(method: str) -> List[StreamChunk]:
 async def test_sync_and_async_streams_yield_the_same_chunks(method: str) -> None:
     sync = _sync_chunks(method)
 
-    assert [(c.content, c.citations) for c in sync[:2]] == [("Paris", None), (None, [CITATION])]
+    assert [(c.content, c.citations) for c in sync[:3]] == [
+        ("Paris", None),
+        ("!", None),
+        (None, [CITATION]),
+    ]
     assert sync == await _async_chunks(method)
