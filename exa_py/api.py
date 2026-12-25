@@ -2097,7 +2097,7 @@ def _stream_line_payload(line: Union[str, bytes]) -> Optional[Dict[str, Any]]:
         return None
     text = line.decode("utf-8") if isinstance(line, bytes) else line
     try:
-        payload = json.loads(text.removeprefix("data: "))
+        payload = json.loads(text.removeprefix("data:"))
     except json.JSONDecodeError:
         return None
     return payload if isinstance(payload, dict) else None
