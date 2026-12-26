@@ -63,7 +63,11 @@ def test_sync_high_level_timeout_does_not_enter_api_body():
 
 @pytest.mark.parametrize(
     "invalid",
-    [0, -1, float("nan"), True, "3", threading.TIMEOUT_MAX * 2],
+    [
+        0, -1, float("nan"), True, "3", threading.TIMEOUT_MAX * 2,
+        pytest.param(10**400, id="huge-positive-int"),
+        pytest.param(-(10**400), id="huge-negative-int"),
+    ],
 )
 def test_invalid_timeout_is_rejected_consistently(invalid):
     with pytest.raises(ValueError, match="timeout must be"):
