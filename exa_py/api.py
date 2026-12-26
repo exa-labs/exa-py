@@ -102,9 +102,9 @@ def _validate_timeout(timeout: Optional[float]) -> Optional[float]:
     if timeout is not None and (
         isinstance(timeout, bool)
         or not isinstance(timeout, (int, float))
-        or not math.isfinite(timeout)
         or timeout <= 0
         or timeout > threading.TIMEOUT_MAX
+        or not math.isfinite(timeout)
     ):
         raise ValueError("timeout must be a positive, finite number of seconds or None")
     return timeout
