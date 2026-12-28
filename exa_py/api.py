@@ -3899,7 +3899,7 @@ class Exa:
             options["contents"] = contents
 
         validate_search_options(options, FIND_SIMILAR_OPTIONS_TYPES)
-        options = to_camel_case(options)
+        options = to_camel_case(options, skip_keys=["schema"])
         data = self.request(
             "/findSimilar",
             options,
@@ -5338,7 +5338,7 @@ class AsyncExa(Exa):
             options["contents"] = contents
 
         validate_search_options(options, FIND_SIMILAR_OPTIONS_TYPES)
-        options = to_camel_case(options)
+        options = to_camel_case(options, skip_keys=["schema"])
         data = await self.async_request(
             "/findSimilar",
             options,

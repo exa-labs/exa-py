@@ -1077,6 +1077,15 @@ SHARED_BODIES = [
         {},
         ("/search", {"query": "q", "contents": DEFAULT_TEXT_CONTENTS}),
     ),
+    pytest.param(
+        "find_similar",
+        {"num_results": 1, "contents": {"summary": {"schema": _PRICE_SCHEMA}}},
+        (
+            "/findSimilar",
+            {"url": "q", "numResults": 1, "contents": {"summary": {"schema": _PRICE_SCHEMA}}},
+        ),
+        marks=pytest.mark.filterwarnings("ignore:find_similar:DeprecationWarning"),
+    ),
     ("get_contents", {}, ("/contents", {"urls": ["q"], **DEFAULT_TEXT_CONTENTS})),
     (
         "answer",
