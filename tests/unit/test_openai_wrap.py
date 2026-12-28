@@ -161,3 +161,29 @@ async def test_use_exa_auto_lets_the_model_choose_then_makes_it_answer(asynchron
     assert "tool_choice" not in api.requests[0]
     assert "parallel_tool_calls" not in api.requests[0]
     assert api.requests[1]["tool_choice"] == "none"
+
+
+@pytest.mark.parametrize("missing_text", [{}, {"text": None}], ids=["omitted", "null"])
+@pytest.mark.parametrize("asynchronous", CLIENTS)
+async def test_answers_when_a_search_result_has_no_page_text(asynchronous, missing_text):
+    api = FakeOpenAIApi(SEARCH_CALL, ANSWER)
+    exa, client = wrapped(asynchronous, api)
+    request = exa.async_request if asynchronous else exa.request
+    result_without_text = {
+        "id": "https://example.com/b",
+        "url": "https://example.com/b",
+        "title": "Beta",
+        **missing_text,
+    }
+    request.return_value = {
+        **SEARCH_RESPONSE,
+        "results": [result_without_text, *SEARCH_RESPONSE["results"]],
+    }
+
+    reply = await ask(asynchronous, client, num_results=2)
+
+    assert reply.choices[0].message.content == "Alpha was acquired."
+    assert [result.text for result in reply.exa_result.results] == [None, "Alpha text"]
+    tool_message = api.requests[1]["messages"][-1]
+    assert "Url: https://example.com/b\nTitle: Beta\n" in tool_message["content"]
+    assert "Alpha text" in tool_message["content"]
