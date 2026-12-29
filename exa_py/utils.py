@@ -45,9 +45,14 @@ def add_message_to_messages(completion, messages, exa_result) -> list[dict]:
 
 
 def format_exa_result(exa_result, max_len: int = -1):
-    """Format exa result for pasting into chat."""
+    """Format exa result for pasting into chat.
+
+    A negative ``max_len`` (the default) keeps each result's full text;
+    a non-negative one truncates it to that many characters.
+    """
     str = [
-        f"Url: {result.url}\nTitle: {result.title}\n{result.text[:max_len]}\n"
+        f"Url: {result.url}\nTitle: {result.title}\n"
+        f"{result.text if max_len < 0 else result.text[:max_len]}\n"
         for result in exa_result.results
     ]
 
