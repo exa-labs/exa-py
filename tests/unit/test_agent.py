@@ -435,7 +435,7 @@ def test_create_and_wait_polls_every_second_for_two_minutes_by_default(
     run_client, mock_client, monkeypatch
 ):
     mock_client.request.return_value = {**_make_run(), "status": "running"}
-    times = iter([0.0, 120.0, 120.001])
+    times = iter([0.0, 118.0, 120.0])
     monkeypatch.setattr("exa_py.agent.client.time.monotonic", lambda: next(times))
     sleep = MagicMock()
     monkeypatch.setattr("exa_py.agent.client.time.sleep", sleep)
@@ -531,6 +531,37 @@ def test_beta_create_and_wait_sends_legacy_betas_as_header(mock_client):
     assert mock_client.request.call_args_list[1].kwargs["headers"] == {
         "Exa-Beta": AGENT_BETA_HEADER
     }
+
+
+@pytest.mark.parametrize("beta", [False, True])
+def test_poll_until_finished_caps_sleep_and_skips_late_poll(mock_client, monkeypatch, beta):
+    mock_client.request.side_effect = [{**_make_run(), "status": "running"}, _make_run()]
+    clock = SimpleNamespace(monotonic=MagicMock(side_effect=[0.0, 0.125, 0.25]), sleep=MagicMock())
+    monkeypatch.setattr("exa_py.agent.client.time", clock)
+    agent = BetaClient(mock_client).agent if beta else AgentNamespace(mock_client)
+
+    with pytest.raises(TimeoutError, match="within 250ms"):
+        agent.runs.poll_until_finished("agent_run_123", poll_interval=1000, timeout_ms=250)
+
+    clock.sleep.assert_called_once_with(0.125)
+    mock_client.request.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("beta", [False, True])
+async def test_async_poll_until_finished_caps_sleep_and_skips_late_poll(monkeypatch, beta):
+    client = MagicMock()
+    client.async_request = AsyncMock(side_effect=[{**_make_run(), "status": "running"}, _make_run()])
+    loop = SimpleNamespace(time=MagicMock(side_effect=[0.0, 0.125, 0.25]))
+    clock = SimpleNamespace(get_event_loop=lambda: loop, sleep=AsyncMock())
+    monkeypatch.setattr("exa_py.agent.async_client.asyncio", clock)
+    agent = AsyncBetaClient(client).agent if beta else AsyncAgentNamespace(client)
+
+    with pytest.raises(TimeoutError, match="within 250ms"):
+        await agent.runs.poll_until_finished("agent_run_123", poll_interval=1000, timeout_ms=250)
+
+    clock.sleep.assert_awaited_once_with(0.125)
+    client.async_request.assert_awaited_once()
 
 
 def test_poll_until_finished_times_out(run_client, mock_client, monkeypatch):
@@ -725,7 +756,7 @@ async def test_async_create_and_wait_polls_every_second_for_two_minutes_by_defau
     client.async_request = AsyncMock(
         return_value={**_make_run(), "status": "running"}
     )
-    times = iter([0.0, 120.0, 120.001])
+    times = iter([0.0, 118.0, 120.0])
     clock = SimpleNamespace(
         get_event_loop=lambda: SimpleNamespace(time=lambda: next(times)),
         sleep=AsyncMock(),

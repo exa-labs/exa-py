@@ -50,6 +50,14 @@ _DEFAULT_CREATE_AND_WAIT_TIMEOUT_MS = 120000
 _TERMINAL_RUN_STATUSES = {"completed", "failed", "cancelled"}
 
 
+def _remaining_poll_time(run_id: str, timeout_ms: int, deadline: float, now: float) -> float:
+    """Seconds left for polling, checked before sleeping and before another GET."""
+    remaining = deadline - now
+    if remaining <= 0:
+        raise TimeoutError(f"Agent run {run_id} did not complete within {timeout_ms}ms")
+    return remaining
+
+
 def _is_pydantic_model(schema: Any) -> TypeIs[Type[BaseModel]]:
     try:
         return isinstance(schema, type) and issubclass(schema, BaseModel)
@@ -449,7 +457,7 @@ class AgentRunsClient(AgentBaseClient):
             run = exa.agent.runs.poll_until_finished("agent_run_123")
             print(run.status)
         """
-        start_time = time.monotonic()
+        deadline = time.monotonic() + timeout_ms / 1000
         poll_interval_sec = poll_interval / 1000
 
         while True:
@@ -457,12 +465,9 @@ class AgentRunsClient(AgentBaseClient):
             if run.status in _TERMINAL_RUN_STATUSES:
                 return run
 
-            if (time.monotonic() - start_time) * 1000 > timeout_ms:
-                raise TimeoutError(
-                    f"Agent run {run_id} did not complete within {timeout_ms}ms"
-                )
-
-            time.sleep(poll_interval_sec)
+            remaining = _remaining_poll_time(run_id, timeout_ms, deadline, time.monotonic())
+            time.sleep(min(poll_interval_sec, remaining))
+            _remaining_poll_time(run_id, timeout_ms, deadline, time.monotonic())
 
     def create_and_wait(
         self,
@@ -737,7 +742,7 @@ class AgentBetaRunsClient(AgentRunsClient):
         timeout_ms: int = _DEFAULT_POLL_TIMEOUT_MS,
         **extra: Unpack[ExtraRequestOptions],
     ) -> AgentRun:
-        start_time = time.monotonic()
+        deadline = time.monotonic() + timeout_ms / 1000
         poll_interval_sec = poll_interval / 1000
 
         while True:
@@ -745,12 +750,9 @@ class AgentBetaRunsClient(AgentRunsClient):
             if run.status in _TERMINAL_RUN_STATUSES:
                 return run
 
-            if (time.monotonic() - start_time) * 1000 > timeout_ms:
-                raise TimeoutError(
-                    f"Agent run {run_id} did not complete within {timeout_ms}ms"
-                )
-
-            time.sleep(poll_interval_sec)
+            remaining = _remaining_poll_time(run_id, timeout_ms, deadline, time.monotonic())
+            time.sleep(min(poll_interval_sec, remaining))
+            _remaining_poll_time(run_id, timeout_ms, deadline, time.monotonic())
 
     def create_and_wait(
         self,

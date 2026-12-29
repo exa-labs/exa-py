@@ -30,6 +30,7 @@ from .client import (
     _build_create_payload,
     _ensure_completed_run,
     _headers_for_betas,
+    _remaining_poll_time,
 )
 from .types import (
     AGENT_MAX_EFFORT_BETA,
@@ -399,7 +400,8 @@ class AsyncAgentRunsClient(AsyncAgentBaseClient):
             run = await exa.agent.runs.poll_until_finished("agent_run_123")
             print(run.status)
         """
-        start_time = asyncio.get_event_loop().time()
+        loop = asyncio.get_event_loop()
+        deadline = loop.time() + timeout_ms / 1000
         poll_interval_sec = poll_interval / 1000
 
         while True:
@@ -407,12 +409,9 @@ class AsyncAgentRunsClient(AsyncAgentBaseClient):
             if run.status in _TERMINAL_RUN_STATUSES:
                 return run
 
-            if (asyncio.get_event_loop().time() - start_time) * 1000 > timeout_ms:
-                raise TimeoutError(
-                    f"Agent run {run_id} did not complete within {timeout_ms}ms"
-                )
-
-            await asyncio.sleep(poll_interval_sec)
+            remaining = _remaining_poll_time(run_id, timeout_ms, deadline, loop.time())
+            await asyncio.sleep(min(poll_interval_sec, remaining))
+            _remaining_poll_time(run_id, timeout_ms, deadline, loop.time())
 
     async def create_and_wait(
         self,
@@ -699,7 +698,8 @@ class AsyncAgentBetaRunsClient(AsyncAgentRunsClient):
         timeout_ms: int = _DEFAULT_POLL_TIMEOUT_MS,
         **extra: Unpack[ExtraRequestOptions],
     ) -> AgentRun:
-        start_time = asyncio.get_event_loop().time()
+        loop = asyncio.get_event_loop()
+        deadline = loop.time() + timeout_ms / 1000
         poll_interval_sec = poll_interval / 1000
 
         while True:
@@ -707,12 +707,9 @@ class AsyncAgentBetaRunsClient(AsyncAgentRunsClient):
             if run.status in _TERMINAL_RUN_STATUSES:
                 return run
 
-            if (asyncio.get_event_loop().time() - start_time) * 1000 > timeout_ms:
-                raise TimeoutError(
-                    f"Agent run {run_id} did not complete within {timeout_ms}ms"
-                )
-
-            await asyncio.sleep(poll_interval_sec)
+            remaining = _remaining_poll_time(run_id, timeout_ms, deadline, loop.time())
+            await asyncio.sleep(min(poll_interval_sec, remaining))
+            _remaining_poll_time(run_id, timeout_ms, deadline, loop.time())
 
     async def create_and_wait(
         self,
