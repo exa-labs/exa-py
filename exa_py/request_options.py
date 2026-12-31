@@ -175,6 +175,21 @@ def options_for_next_page(extra: ExtraRequestOptions) -> ExtraRequestOptions:
     return {**extra, "extra_query": remaining}
 
 
+def _initial_cursors(cursor: Optional[str], extra: ExtraRequestOptions) -> set[str]:
+    """Track the first cursor actually sent, including an extra query override."""
+    override = (extra.get("extra_query") or {}).get("cursor")
+    if override is not None:
+        cursor = _query_value(override)
+    return {cursor} if isinstance(cursor, str) else set()
+
+
+def _advance_cursor(cursor: str, seen: set[str]) -> None:
+    """Fail before refetching a page, without exposing the opaque cursor."""
+    if cursor in seen:
+        raise RuntimeError("Pagination returned a repeated cursor")
+    seen.add(cursor)
+
+
 def paginate(
     fetch_page: Callable[[Optional[str], ExtraRequestOptions], Any],
     extra: ExtraRequestOptions,
@@ -185,7 +200,11 @@ def paginate(
     `fetch_page(cursor, extra)` fetches one page. Pages after the first get
     `options_for_next_page(extra)`. Stops after a page without ``has_more``
     or without a ``next_cursor``.
+
+    Raises:
+        RuntimeError: If the next cursor would revisit a page.
     """
+    seen = _initial_cursors(cursor, extra)
     while True:
         response = fetch_page(cursor, extra)
         items = getattr(response, "data", None)
@@ -200,6 +219,7 @@ def paginate(
         next_cursor = getattr(response, "next_cursor", None)
         if not getattr(response, "has_more", False) or not next_cursor:
             return
+        _advance_cursor(next_cursor, seen)
         cursor = next_cursor
         extra = options_for_next_page(extra)
 
@@ -210,6 +230,7 @@ async def apaginate(
     cursor: Optional[str] = None,
 ) -> AsyncIterator[Any]:
     """`paginate` for an async page fetch."""
+    seen = _initial_cursors(cursor, extra)
     while True:
         response = await fetch_page(cursor, extra)
         items = getattr(response, "data", None)
@@ -222,6 +243,7 @@ async def apaginate(
         next_cursor = getattr(response, "next_cursor", None)
         if not getattr(response, "has_more", False) or not next_cursor:
             return
+        _advance_cursor(next_cursor, seen)
         cursor = next_cursor
         extra = options_for_next_page(extra)
 

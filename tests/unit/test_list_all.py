@@ -159,3 +159,52 @@ def test_list_all_stops_after_the_last_page(page, expected_calls):
     client.list = fetch
     assert client.get_all() == page.data
     assert len(calls) == expected_calls
+
+
+@pytest.mark.parametrize(
+    ("cursor", "query", "tokens", "expected"),
+    [
+        ("start", {}, ["start"], ["start"]),
+        ("start", {"cursor": None}, ["start"], ["start"]),
+        ("ignored", {"cursor": "start"}, ["ignored", "start"], ["start", "ignored"]),
+        (None, {}, ["a", "b", "a"], [None, "a", "b"]),
+        (None, {}, ["a", "b", None], [None, "a", "b"]),
+    ],
+    ids=["self", "none-override", "query-override", "cycle", "terminal"],
+)
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+async def test_cursor_progress(cursor, query, tokens, expected, asynchronous):
+    from exa_py.request_options import apaginate, merge_query, paginate
+
+    calls = []
+    seen = []
+
+    def fetch(current, options):
+        params = merge_query({"cursor": current}, options.get("extra_query"))
+        calls.append(params["cursor"])
+        # A repeated request fails immediately even without the cycle guard.
+        token = tokens[len(calls) - 1]
+        return SimpleNamespace(
+            data=[] if len(calls) == 2 else [len(calls)],
+            has_more=token is not None,
+            next_cursor=token or "a",
+        )
+
+    async def afetch(current, options):
+        return fetch(current, options)
+
+    async def consume():
+        extra = {"extra_query": query}
+        if asynchronous:
+            async for item in apaginate(afetch, extra, cursor):
+                seen.append(item)
+        else:
+            seen.extend(paginate(fetch, extra, cursor))
+
+    if tokens[-1] is not None:
+        with pytest.raises(RuntimeError, match="repeated cursor"):
+            await consume()
+    else:
+        await consume()
+    assert calls == expected
+    assert seen == ([1, 3] if len(tokens) == 3 else [1])
