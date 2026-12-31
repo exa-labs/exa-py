@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
+import requests
 from pydantic import BaseModel, Field
 
 from exa_py import AsyncExa, Exa
@@ -338,7 +339,7 @@ def test_beta_stop_agent_run_uses_max_effort_beta_by_default(mock_client):
 
 def test_stream_create_sets_sse_headers(run_client, mock_client):
     response = MagicMock()
-    response.iter_lines.return_value = []
+    response.iter_content.return_value = []
     mock_client.request.return_value = response
 
     events = run_client.create(query="Find companies.", stream=True)
@@ -354,9 +355,34 @@ def test_stream_create_sets_sse_headers(run_client, mock_client):
     response.close.assert_called_once()
 
 
+@pytest.mark.parametrize("newline", [b"\n", b"\r", b"\r\n"])
+def test_sync_agent_events_across_chunk_boundaries(run_client, mock_client, newline):
+    body = newline.join([
+        b"id: 1",
+        b"event: agent_run.created",
+        'data: {"text":"café"}'.encode(),
+        b"",
+        b"id: 2",
+        b"event: agent_run.completed",
+        b'data: {"status":"completed"}',
+    ])
+    # Split both CRLF pairs and the multibyte character across transport chunks.
+    response = requests.Response()
+    response.raw = MagicMock()
+    response.raw.stream.return_value = (bytes([byte]) for byte in body)
+    mock_client.request.return_value = response
+
+    events = list(run_client.create(query="Find companies.", stream=True))
+
+    assert [(e.id, e.event, e.data) for e in events] == [
+        ("1", "agent_run.created", {"text": "café"}),
+        ("2", "agent_run.completed", {"status": "completed"}),
+    ]
+
+
 def test_beta_stream_create_sets_sse_and_beta_headers(mock_client):
     response = MagicMock()
-    response.iter_lines.return_value = []
+    response.iter_content.return_value = []
     mock_client.request.return_value = response
     run_client = BetaClient(mock_client).agent.runs
 

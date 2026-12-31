@@ -467,15 +467,13 @@ def test_a_typed_timeout_survives_pickling_and_copying():
 
 
 def test_a_sync_agent_event_stream_types_a_timeout_between_events():
-    def lines():
-        yield b"event: first"
-        yield b'data: {"n": 1}'
-        yield b""
+    def chunks():
+        yield b'event: first\ndata: {"n": 1}\n\n'
         raise requests.exceptions.ConnectionError(ReadTimeoutError(None, None,  # pyrefly: ignore[bad-argument-type]
              "Read timed out."))
 
     response = Mock()
-    response.iter_lines.return_value = lines()
+    response.iter_content.return_value = chunks()
     with pytest.raises(ExaTimeoutError):
         list(stream_agent_events(response))
 

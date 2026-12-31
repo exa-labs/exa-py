@@ -44,12 +44,31 @@ def parse_sse_event_lines(event_lines: list[str]) -> Optional[AgentEvent]:
     return parse_response(AgentEvent, {"id": event_id, "event": event_name, "data": data})
 
 
+def _iter_sse_lines(response: requests.Response) -> Generator[str, None, None]:
+    """Keep a CRLF split across chunks from producing an extra blank line."""
+    pending = bytearray()
+    after_cr = False
+    for chunk in response.iter_content(chunk_size=512):
+        if not chunk:
+            continue
+        if after_cr:
+            chunk = chunk.removeprefix(b"\n")
+        after_cr = chunk.endswith(b"\r")
+        for part in chunk.splitlines(keepends=True):
+            pending.extend(part)
+            if part.endswith((b"\r", b"\n")):
+                yield pending.rstrip(b"\r\n").decode("utf-8")
+                pending.clear()
+    if pending:
+        yield pending.decode("utf-8")
+
+
 @typed_timeouts
 def stream_agent_events(response: requests.Response) -> Generator[AgentEvent, None, None]:
     event_lines: list[str] = []
 
     try:
-        for line in response.iter_lines():
+        for line in _iter_sse_lines(response):
             if not line:
                 if event_lines:
                     event = parse_sse_event_lines(event_lines)
@@ -57,8 +76,7 @@ def stream_agent_events(response: requests.Response) -> Generator[AgentEvent, No
                         yield event
                     event_lines = []
             else:
-                decoded = line.decode("utf-8") if isinstance(line, bytes) else line
-                event_lines.append(decoded)
+                event_lines.append(line)
 
         if event_lines:
             event = parse_sse_event_lines(event_lines)
