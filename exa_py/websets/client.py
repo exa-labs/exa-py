@@ -208,7 +208,7 @@ class WebsetsClient(WebsetsBaseClient):
         Raises:
             TimeoutError: If the webset does not become idle within the timeout period.
         """
-        start_time = time.time()
+        deadline = time.monotonic() + timeout
         while True:
             webset = self.get(id, **extra)
             
@@ -218,10 +218,15 @@ class WebsetsClient(WebsetsBaseClient):
             if webset.status == WebsetStatus.idle.value:
                 return webset
                 
-            if time.time() - start_time > timeout:
-                raise TimeoutError(f"Webset {id} did not become idle within {timeout} seconds")
-                
-            time.sleep(poll_interval)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+
+            time.sleep(min(poll_interval, remaining))
+            if time.monotonic() >= deadline:
+                break
+
+        raise TimeoutError(f"Webset {id} did not become idle within {timeout} seconds")
 
 
 class AsyncWebsetsClient(WebsetsAsyncBaseClient):
@@ -404,7 +409,8 @@ class AsyncWebsetsClient(WebsetsAsyncBaseClient):
         Raises:
             TimeoutError: If the webset does not become idle within the timeout period.
         """
-        start_time = asyncio.get_event_loop().time()
+        loop = asyncio.get_event_loop()
+        deadline = loop.time() + timeout
         while True:
             webset = await self.get(id, **extra)
             
@@ -414,7 +420,12 @@ class AsyncWebsetsClient(WebsetsAsyncBaseClient):
             if webset.status == WebsetStatus.idle.value:
                 return webset
                 
-            if asyncio.get_event_loop().time() - start_time > timeout:
-                raise TimeoutError(f"Webset {id} did not become idle within {timeout} seconds")
-                
-            await asyncio.sleep(poll_interval)
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                break
+
+            await asyncio.sleep(min(poll_interval, remaining))
+            if loop.time() >= deadline:
+                break
+
+        raise TimeoutError(f"Webset {id} did not become idle within {timeout} seconds")

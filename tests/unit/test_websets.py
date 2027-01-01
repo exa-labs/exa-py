@@ -599,16 +599,50 @@ async def test_async_wait_until_idle_polls_until_idle(
     assert fake_clock.sleeps == sleeps
 
 
+@pytest.mark.parametrize(("timeout", "poll_interval", "sleeps"), [
+    (1, 5, [1]), (3, 1, [1, 1, 1]), (0, 5, []),
+])
+def test_wait_until_idle_stops_polling_at_deadline(
+    websets_client, parent_mock, sample_webset_data, monkeypatch,
+    timeout, poll_interval, sleeps,
+):
+    clock = _FakeClock()
+
+    def sleep(seconds):
+        clock.sleeps.append(seconds)
+        clock.now += seconds
+
+    monkeypatch.setattr(
+        websets_client_module, "time",
+        SimpleNamespace(time=clock.time, monotonic=clock.time, sleep=sleep),
+    )
+    parent_mock.request.return_value = {**sample_webset_data, "status": "running"}
+
+    with pytest.raises(TimeoutError, match=f"did not become idle within {timeout} seconds"):
+        websets_client.wait_until_idle("ws_123", timeout=timeout, poll_interval=poll_interval)
+
+    assert clock.sleeps == sleeps
+    assert clock.now == timeout
+    assert parent_mock.request.call_count == max(1, len(sleeps))
+
+
 @pytest.mark.asyncio
-async def test_async_wait_until_idle_times_out_within_one_poll_of_the_timeout(
-    async_websets_client, async_parent_mock, sample_webset_data, fake_clock
+@pytest.mark.parametrize(("timeout", "poll_interval", "sleeps"), [
+    (1, 5, [1]), (3, 1, [1, 1, 1]), (0, 5, []),
+])
+async def test_async_wait_until_idle_stops_polling_at_deadline(
+    async_websets_client, async_parent_mock, sample_webset_data, fake_clock,
+    timeout, poll_interval, sleeps,
 ):
     async_parent_mock.async_request.return_value = {**sample_webset_data, "status": "running"}
 
-    with pytest.raises(TimeoutError, match="did not become idle within 3 seconds"):
-        await async_websets_client.wait_until_idle("ws_123", timeout=3, poll_interval=1)
+    with pytest.raises(TimeoutError, match=f"did not become idle within {timeout} seconds"):
+        await async_websets_client.wait_until_idle("ws_123", timeout=timeout, poll_interval=poll_interval)
 
-    assert 3 < fake_clock.now <= 3 + 1
+    assert fake_clock.sleeps == sleeps
+    assert fake_clock.now == timeout
+    assert async_parent_mock.async_request.await_count == max(1, len(sleeps))
+
 
 @pytest.mark.asyncio
 async def test_async_searches_client_create(async_websets_client, async_parent_mock):
