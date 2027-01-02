@@ -116,15 +116,32 @@ class InlineJsonSchemaGenerator(GenerateJsonSchema):
         # Post-process to inline all $ref references
         if "$defs" in result:
             definitions = result["$defs"]
-            inlined_result = self._inline_refs(result, definitions)
-            # Remove $defs since everything is now inlined
+            retained: set[str] = set()
+            inlined_result = self._inline_refs(result, definitions, retained=retained)
             if "$defs" in inlined_result:
                 del inlined_result["$defs"]
+            # A recursive model cannot be fully inlined: its inner $ref
+            # points back at itself. Keep those definitions in $defs so
+            # the retained references still resolve.
+            if retained:
+                kept = {}
+                pending = list(retained)
+                while pending:
+                    name = pending.pop()
+                    if name in kept or name not in definitions:
+                        continue
+                    before = set(retained)
+                    kept[name] = self._inline_refs(
+                        definitions[name], definitions,
+                        expanding=frozenset({name}), retained=retained,
+                    )
+                    pending.extend(retained - before)
+                inlined_result["$defs"] = kept
             return inlined_result
 
         return result
 
-    def _inline_refs(self, obj, definitions):
+    def _inline_refs(self, obj, definitions, expanding=frozenset(), retained=None):
         """Recursively replace every resolvable ``#/$defs/`` reference with its definition.
 
         A ``$ref`` with sibling keywords applies the definition in place beside the
@@ -139,20 +156,30 @@ class InlineJsonSchemaGenerator(GenerateJsonSchema):
         """
         if isinstance(obj, dict):
             definition = self._ref_definition(obj, definitions)
+            ref_name = obj.get("$ref", "").removeprefix("#/$defs/")
+            if definition is not None and ref_name in expanding:
+                if retained is not None:
+                    retained.add(ref_name)
+                return {
+                    key: self._inline_refs(value, definitions, expanding, retained)
+                    for key, value in obj.items()
+                }
             siblings = {
-                key: self._inline_refs(value, definitions)
+                key: self._inline_refs(value, definitions, expanding, retained)
                 for key, value in obj.items()
                 if definition is None or key != "$ref"
             }
             if definition is None:
                 return siblings
-            resolved = self._inline_refs(definition, definitions)
+            resolved = self._inline_refs(
+                definition, definitions, expanding | {ref_name}, retained
+            )
             if siblings.keys() <= _ANNOTATION_KEYWORDS:
                 return {**resolved, **siblings}
             return {**siblings, "allOf": [resolved, *siblings.get("allOf", [])]}
         elif isinstance(obj, list):
             # Process all items in the list
-            return [self._inline_refs(item, definitions) for item in obj]
+            return [self._inline_refs(item, definitions, expanding, retained) for item in obj]
         else:
             # Primitive value, return as-is
             return obj
