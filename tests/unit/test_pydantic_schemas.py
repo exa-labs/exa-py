@@ -268,3 +268,19 @@ def test_stream_search_sends_a_summary_schema_as_search_does(asynchronous, schem
     assert isinstance(sent, dict)
     assert sent["type"] == "object"
     assert list(sent["properties"]) == ["company_name"]
+
+
+class TreeNode(BaseModel):
+    """Self-referential model, like a category tree."""
+
+    name: str
+    child: Optional["TreeNode"] = None
+
+
+def test_a_recursive_model_schema_keeps_its_definition():
+    schema = sent_answer_schema(TreeNode)
+    # The inner reference cannot be inlined forever, so it stays a $ref
+    # and its definition is kept in $defs for it to resolve against.
+    assert schema["$defs"]["TreeNode"]["properties"]["name"]["type"] == "string"
+    child = schema["allOf"][0]["properties"]["child"]
+    assert {"$ref": "#/$defs/TreeNode"} in child["anyOf"]
